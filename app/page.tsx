@@ -25,7 +25,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
+import { isSupabaseConfigured, supabase } from '@/lib/supabase'
 
 type ExpenseType = 'Profesional' | 'Personal'
 type ModuleType = 'gastos' | 'ingresos'
@@ -219,6 +219,42 @@ function LoginView({ onLogin, onResetPassword, isDark, onToggleTheme, notice }: 
           </button>
 
           <p className="mt-6 text-center text-xs leading-5 text-muted-foreground">Usa una cuenta registrada para continuar.</p>
+        </section>
+      </div>
+    </main>
+  )
+}
+
+function ConfigRequiredView({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme: () => void }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-8 text-foreground sm:px-6">
+      <div className="w-full max-w-md">
+        <div className="mb-8 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Receipt /></div>
+            <div className="min-w-0">
+              <p className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:text-xs sm:tracking-[0.24em]">Control financiero</p>
+              <h1 className="font-serif text-xl font-semibold tracking-tight sm:text-2xl">CostoApp</h1>
+            </div>
+          </div>
+          <button onClick={onToggleTheme} className="rounded-lg border border-border p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label={isDark ? 'Activar modo claro' : 'Activar modo oscuro'}>
+            {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          </button>
+        </div>
+
+        <section className="rounded-3xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <p className="mb-2 font-mono text-xs uppercase tracking-[0.2em] text-primary">Configuración pendiente</p>
+          <h2 className="font-serif text-4xl font-semibold tracking-tight">Falta conectar Supabase.</h2>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            La aplicación necesita las credenciales de Supabase para iniciar sesión y guardar tus gastos e ingresos.
+          </p>
+          <ul className="mt-5 flex flex-col gap-2 rounded-xl border border-border bg-muted px-4 py-3 font-mono text-xs text-foreground">
+            <li>NEXT_PUBLIC_SUPABASE_URL</li>
+            <li>NEXT_PUBLIC_SUPABASE_ANON_KEY</li>
+          </ul>
+          <p className="mt-5 text-sm leading-6 text-muted-foreground">
+            Agrega ambas variables en la sección <span className="font-medium text-foreground">Vars</span> del menú de configuración y la aplicación se recargará automáticamente.
+          </p>
         </section>
       </div>
     </main>
@@ -446,6 +482,11 @@ export default function Page() {
   }, [])
 
   useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setAuthReady(true)
+      return
+    }
+
     let mounted = true
 
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -928,6 +969,8 @@ export default function Page() {
       setUserId(null)
     }
   }
+
+  if (!isSupabaseConfigured) return <ConfigRequiredView isDark={isDark} onToggleTheme={() => setIsDark((current) => !current)} />
 
   if (isPasswordRecovery) return <PasswordRecoveryView onUpdatePassword={updatePassword} onBack={() => setIsPasswordRecovery(false)} isDark={isDark} onToggleTheme={() => setIsDark((current) => !current)} />
 
