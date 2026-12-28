@@ -1,0 +1,106 @@
+
+# Reglas de negocio
+
+## Gastos
+
+- Todo gasto pertenece a un usuario.
+- El importe debe ser mayor a cero.
+- Los tipos permitidos son Personal y Profesional.
+- El proyecto solamente se guarda para gastos
+  de tipo Profesional.
+- Al cambiar el tipo, se reinicia la categoría.
+- Si cambia a Personal, se limpia el proyecto.
+- Las categorías personalizadas pueden agregarse
+  desde el formulario.
+
+## Compras en cuotas
+
+- Solamente se crean al registrar un gasto nuevo.
+- Cantidad permitida: entre 2 y 48.
+- Cada cuota se guarda como una fila independiente.
+- Todas comparten installment_group_id.
+- El importe se distribuye en centavos.
+- Las primeras cuotas reciben el centavo adicional
+  cuando existe un resto.
+- La suma de las cuotas debe coincidir exactamente
+  con el importe original.
+- Cada cuota impacta en su mes correspondiente.
+- Si el día no existe en el mes destino, utilizar
+  el último día válido de ese mes.
+- Editar una cuota modifica solamente esa fila.
+- Eliminar permite elegir entre una cuota o todo
+  el grupo.
+
+## Ingresos
+
+- Todo ingreso pertenece a un usuario.
+- El importe debe ser mayor a cero.
+- Los ingresos tienen fecha, descripción, categoría,
+  fuente y notas.
+
+## Presupuestos
+
+- Son mensuales.
+- Se diferencian por Personal y Profesional.
+- Existe un presupuesto por usuario, mes y tipo.
+- Se guardan mediante upsert.
+- El mes se representa con su primer día.
+- El importe debe ser mayor a cero.
+
+## Metas de ingresos
+
+- Existe una meta por usuario y mes.
+- El importe debe ser mayor a cero.
+- Se puede editar y eliminar.
+
+## Métricas
+
+- expenseTotal suma los gastos filtrados.
+- professionalTotal considera todo el mes.
+- personalTotal considera todo el mes.
+- Los presupuestos utilizan los totales mensuales
+  sin aplicar los filtros de búsqueda.
+- incomeTotal suma los ingresos filtrados.
+- netTotal = incomeTotal - expenseTotal.
+- La distribución por categoría muestra el top 4
+  de los movimientos filtrados correspondientes.
+
+No cambiar estas fórmulas sin autorización.
+
+## Moneda
+
+- Actualmente se permite ARS y EUR.
+- El selector cambia el formato de visualización.
+- No realiza conversiones de moneda.
+- No interpretar el selector como un sistema
+  multimoneda real.
+
+## Persistencia
+
+- Los datos financieros se guardan en Supabase.
+- Las preferencias y categorías personalizadas
+  actualmente utilizan localStorage.
+- Mantener la separación por usuario.
+- No reemplazar persistencia sin una migración
+  expresamente aprobada.
+
+## Autenticación
+
+- Acceso mediante email y contraseña.
+- No existe registro público.
+- Las cuentas se crean desde Supabase.
+- Recuperación mediante enlace.
+- Cierre de sesión por inactividad de 24 horas.
+
+## Seguridad de datos
+
+- Las tablas utilizan RLS.
+- Las operaciones deben limitarse al propietario.
+- Mantener filtros por user_id en las consultas.
+- No utilizar claves service_role en el navegador.
+
+## Protección de funcionalidades existentes
+
+Agregar servicios y mantenimientos no debe alterar
+los cálculos, filtros, cuotas, presupuestos, metas,
+preferencias ni datos financieros existentes.

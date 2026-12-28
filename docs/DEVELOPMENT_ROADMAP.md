@@ -1,0 +1,116 @@
+
+# Roadmap de desarrollo
+
+## Etapa 0 — Documentación y diagnóstico
+
+- [ ] Inspeccionar código actual.
+- [ ] Validar documentación.
+- [ ] Identificar reglas existentes.
+- [ ] Ejecutar chequeo de tipos.
+- [ ] Registrar errores preexistentes.
+
+## Etapa 1 — Estructura visual
+
+- [x] Crear layout centralizado reutilizando el layout autenticado existente.
+- [x] Navegación entre Traza y Finanzas en escritorio.
+- [x] Navegación usable en móvil mediante el menú existente y tarjetas adaptables.
+- [x] Integrar módulo financiero existente sin alterar sus pantallas.
+- [x] Dashboard inicial de Traza.
+- [x] Mantener tema claro y oscuro.
+
+## Etapa 2 — Clientes y tipos de servicio
+
+- [x] Migración incremental para clientes y tipos de servicio con RLS.
+- [x] Gestión de clientes: listado, búsqueda, alta, edición y eliminación.
+- [x] Gestión de tipos: alta, edición y activación/desactivación para conservar historial.
+- [ ] Validar persistencia.
+- [ ] Validar aislamiento por usuario.
+
+## Etapa 3 — Servicios
+
+- [x] Formulario de servicio.
+- [x] Listado.
+- [x] Búsqueda y filtros.
+- [x] Edición.
+- [x] Historial por cliente.
+
+## Etapa 4 — Mantenimientos
+
+- [x] Programación.
+- [x] Cálculo de fechas.
+- [x] Listado de pendientes.
+- [x] Estados calculados.
+- [x] Reprogramación.
+- [x] Marcar realizado.
+- [x] Avisos en dashboard.
+
+## Etapa 5 — Verificación
+
+- [ ] Verificar finanzas existentes.
+- [ ] Verificar autenticación.
+- [ ] Verificar responsive.
+- [ ] Verificar PWA.
+- [ ] Verificar tema oscuro.
+- [ ] Ejecutar chequeo TypeScript.
+- [ ] Ejecutar build.
+
+## Futuro — No implementar sin autorización
+
+- Vinculación financiera por servicio.
+- Rentabilidad por cliente.
+- Notificaciones externas.
+- Agenda avanzada.
+- Exportación de datos.
+
+## Registro de avance
+
+Después de cada sesión:
+
+- Actualizar tareas completadas.
+- Registrar archivos modificados.
+- Registrar decisiones tomadas.
+- Registrar errores pendientes.
+- Indicar el próximo paso concreto.
+
+No marcar tareas como completadas sin verificar.
+
+### Sesión 2026-12-26
+
+- Etapa 1 implementada en `app/page.tsx`: acceso a Traza desde el menú autenticado, inicio de Traza con módulos del roadmap y retorno a Finanzas.
+- Clientes y tipos quedan para etapa 2, servicios para etapa 3 y mantenimientos para etapa 4.
+- No se agregó persistencia ni migración en esta etapa.
+- Verificación: `npx tsc --noEmit` (correcto).
+- Próximo paso: implementar migración incremental y CRUD de clientes y tipos de servicio (etapa 2).
+
+### Sesión 2026-12-26 — Etapa 2
+
+- Se agregó `supabase/migrations/202612260001_traza_clients_and_service_types.sql` y se consolidó el esquema en `supabase/schema.sql`.
+- `app/page.tsx` ahora incluye pantallas de clientes y tipos, formularios, búsqueda, estados de carga/vacío, mensajes y operaciones por `user_id`.
+- Los tipos se desactivan para conservarlos disponibles para historial futuro. Los clientes se eliminan con confirmación.
+- No se cargan datos iniciales o de demostración automáticamente.
+- `pnpm exec tsc --noEmit --incremental false` correcto. `pnpm build` correcto; se ejecutó fuera del sandbox porque este no captura la salida del proceso separado de TypeScript que Next necesita durante el build.
+- La persistencia y RLS deben verificarse después de aplicar la migración en el proyecto Supabase del usuario.
+- Próximo paso: aplicar la migración y validar operaciones con la cuenta de prueba antes de avanzar a servicios.
+
+### Sesión 2026-12-26 — Etapa 3
+
+- Se agregó `supabase/migrations/202612260002_service_records.sql`; requiere primero la migración `202612260001`.
+- La pantalla de Servicios permite registrar, buscar, filtrar por cliente, tipo y fechas, editar registros y consultar el historial de cada cliente.
+- Las relaciones verifican propiedad compartida con claves foráneas compuestas y RLS.
+- No se aplicaron migraciones. La persistencia y el aislamiento quedan pendientes hasta que se ejecuten juntas en Supabase.
+- Verificación: `pnpm exec tsc --noEmit --incremental false` y `pnpm build` correctos.
+
+### Sesión 2026-12-26 — Etapa 4
+
+- Se agregó `supabase/migrations/202612260003_maintenance_reminders.sql`; requiere aplicar antes las migraciones 001 y 002.
+- Se puede programar un mantenimiento desde un servicio, listar pendientes y realizados, reprogramar y marcar como realizado.
+- El inicio muestra vencidos, los de hoy y próximos. El estado se calcula comparando la fecha prevista con la fecha actual.
+- La tabla usa RLS y una clave foránea compuesta para que el servicio relacionado pertenezca al mismo usuario.
+- No se aplicó SQL. Verificación: `pnpm exec tsc --noEmit --incremental false` y `pnpm build` correctos.
+
+### Ajuste de interfaz 2026-12-28
+
+- Inicio de Traza usa un selector segmentado para Clientes, Servicios y Mantenimientos, con el estilo de Gastos/Ingresos de Finanzas. Cambia el contenido en la misma vista sin navegación a otra pantalla.
+- Se quitó la pantalla independiente de tipos de servicio. Se pueden crear desde el selector del modal de registro de servicio; al guardar, el nuevo tipo queda seleccionado y los datos del formulario se conservan.
+- Verificación: `pnpm exec tsc --noEmit --incremental false` y `pnpm build` correctos.
+- Ajuste posterior: PostgreSQL requería `unique (id, user_id)` explícito en `service_records`; se añadió a la migración 002, al esquema consolidado y como paso idempotente en la migración 003 para bases donde 002 ya estaba aplicada.
