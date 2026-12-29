@@ -51,6 +51,7 @@ Formulario:
 - Cliente.
 - Tipo de servicio.
 - Trabajo realizado.
+- Monto cobrado opcional, editable y visible en el historial. Usa la moneda de visualización.
 - Recomendaciones.
 - Programar mantenimiento: sí/no.
 
@@ -118,12 +119,16 @@ Fuera de alcance:
 
 ## Integración financiera
 
-La aplicación conserva sus finanzas existentes.
+«Registrar ingreso» se activa al crear un servicio. Con monto positivo
+genera un ingreso de categoría Servicios, con el cliente como fuente,
+el trabajo como descripción y la fecha del servicio. No hay carga retroactiva.
+Monto y fecha se sincronizan en ambos sentidos. Cambiar el cliente o el
+trabajo actualiza la fuente o descripción correspondiente. Las ediciones
+de texto en Finanzas no modifican la ficha técnica.
 
-La vinculación de ingresos y gastos con servicios
-es una mejora futura, no parte del MVP inicial.
-
-No generar movimientos financieros automáticamente.
+Eliminar el servicio, desmarcar la casilla o quitar el monto elimina el
+ingreso vinculado previa confirmación. Borrar el ingreso en Finanzas
+conserva el servicio y su monto, y desmarca la casilla.
 
 ## Criterios de aceptación
 
@@ -136,3 +141,65 @@ No generar movimientos financieros automáticamente.
 - Se puede marcar como realizado.
 - Las funcionalidades financieras siguen funcionando.
 - La interfaz mantiene la identidad visual.
+
+## Eliminación de servicios
+
+La papelera pide confirmación. Si hay mantenimientos, muestra todos los
+estados y permite conservarlos en la agenda o eliminarlos junto al servicio.
+Al conservarlos se guarda el nombre del cliente y el tipo en ese momento.
+Los pendientes se pueden reprogramar o completar sin reasignarlos.
+
+## Filtros de agenda e historial
+
+Los paneles se inician plegados y muestran el número de filtros activos.
+En Mantenimientos se combinan estado, cliente, tipo, fecha prevista
+(desde y hasta inclusive) y búsqueda por cliente, tipo o trabajo previsto.
+Los recordatorios sin servicio se comparan por los nombres originales.
+Limpiar filtros conserva la pestaña de estado seleccionada.
+
+## Edición y eliminación de mantenimientos
+
+Editar permite cambiar el servicio relacionado, la fecha prevista y el trabajo
+sin alterar el estado ni la fecha de realización. Eliminar pide confirmación
+y borra únicamente el mantenimiento elegido. Se conservan el servicio,
+su ingreso y los demás recordatorios.
+
+## Directorio de clientes
+
+Tabla en escritorio y lista en móvil con nombre, teléfono, dirección,
+notas y acciones. La búsqueda por nombre, teléfono o dirección se aplica
+a los clientes cargados antes de paginar de a 10 y vuelve a la primera página.
+
+## Cobro de mantenimientos
+
+«Programar mantenimiento» en una tarjeta de servicio preselecciona ese servicio.
+El importe es opcional y «Registrar ingreso» está activo para altas nuevas.
+Al marcar realizado se registra el cobro positivo en Finanzas si corresponde.
+También se puede cargar el monto al editar un mantenimiento realizado.
+
+Eliminar el mantenimiento, quitar el monto o desmarcar la casilla pide
+confirmación si se elimina un ingreso. Borrar un servicio conservando sus
+mantenimientos preserva sus ingresos. El borrado conjunto muestra los importes
+antes de eliminar los registros en una sola transacción.
+
+## Reportes
+
+Se accede desde el menú principal. Los gráficos incluyen ingresos vinculados
+a servicios o mantenimientos por fecha de ingreso. Se puede consultar el mes
+seleccionado o los últimos 3, 6 o 12 meses hasta ese mes inclusive.
+Se suman los cobros en centavos y se ordenan los clientes y tipos de servicio
+por monto. Los cobros sin servicio de origen disponible se identifican aparte
+y se incluyen en los totales. Se requieren las migraciones de ingresos
+de servicios y mantenimientos para consultar las relaciones.
+
+El Excel se genera a pedido con ingresos, gastos o ambos del mes elegido,
+independientemente del alcance de los gráficos. Cada cuota se muestra
+en el mes registrado. La moneda indicada es la de visualización, sin conversión.
+
+Ambas casillas aparecen marcadas al entrar en Reportes. La descarga
+consulta solo los tipos seleccionados y genera una hoja por cada uno.
+Si se desmarcan ambas, la descarga queda deshabilitada.
+
+El filtro Personal y Profesional se aplica a los movimientos seleccionados.
+Ambas hojas incluyen la columna Tipo. Los ingresos se clasifican según su
+vínculo con Traza y los gastos conservan el tipo registrado.

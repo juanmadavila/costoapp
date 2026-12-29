@@ -50,6 +50,7 @@ El usuario puede agregar tipos personalizados.
 - service_type_id: uuid
 - service_date: date
 - work_performed: text
+- amount_charged: numeric(12, 2) opcional, no negativo. NULL indica monto sin cargar.
 - recommendations: text opcional
 - created_at
 - updated_at
@@ -58,7 +59,8 @@ El usuario puede agregar tipos personalizados.
 
 - id: uuid
 - user_id: uuid
-- service_record_id: uuid
+- service_record_id: uuid opcional si se eliminó el servicio
+- original_service_label: texto con cliente y tipo al conservar el mantenimiento
 - due_date: date
 - planned_work: text
 - status: pending | completed | cancelled
@@ -112,3 +114,20 @@ compuestas, además de las políticas RLS.
 Los mantenimientos validan que el servicio relacionado
 pertenezca al mismo `user_id`. El vencimiento se calcula
 comparando `due_date` con la fecha actual y no se persiste.
+
+La migración `202612290001_delete_service.sql` agrega la función
+`delete_service_record` con permisos del usuario y RLS. Recibe los IDs
+confirmados y elimina o desvincula los recordatorios en la misma transacción.
+Se mantiene la clave foránea restrictiva para los vínculos existentes.
+
+La migración `202612290003_service_income.sql` incorpora
+`service_records.register_income` (false para filas anteriores) e
+`incomes.service_record_id` opcional y único con FK compuesta por usuario.
+Los disparadores sincronizan las filas dentro de la misma transacción bajo RLS.
+`delete_service_with_income` valida el importe confirmado antes de borrar.
+
+La migración `202612290004_maintenance_income.sql` requiere las migraciones
+anteriores de Traza. Agrega `amount_charged` y `register_income` a
+`maintenance_reminders` e `incomes.maintenance_reminder_id` único con FK por
+usuario. Un ingreso puede pertenecer a un servicio o a un mantenimiento.
+Las funciones de eliminación validan el estado y el importe confirmado.

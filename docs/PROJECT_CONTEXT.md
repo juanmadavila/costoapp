@@ -62,7 +62,7 @@ Otros:
 
 - Gran parte de la lógica vive en app/page.tsx.
 - No hay tests automatizados.
-- No hay exportación CSV o Excel.
+- Reportes exporta ingresos y gastos de un mes a Excel. No hay exportación CSV.
 - No hay gráficos históricos entre meses.
 - Categorías personalizadas en localStorage.
 - El tema visual no persiste entre recargas.

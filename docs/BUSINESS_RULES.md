@@ -104,3 +104,25 @@ No cambiar estas fórmulas sin autorización.
 Agregar servicios y mantenimientos no debe alterar
 los cálculos, filtros, cuotas, presupuestos, metas,
 preferencias ni datos financieros existentes.
+
+## Ingresos de servicios
+
+Cada servicio con «Registrar ingreso» activo y monto positivo genera
+un único ingreso vinculado. Fecha e importe se sincronizan en ambos sentidos.
+La eliminación requiere confirmación según las reglas de TRAZA_MODULE.md.
+Los totales se calculan sobre ingresos, sin sumar el servicio por separado.
+
+## Ingresos de mantenimientos
+
+Cada mantenimiento realizado con «Registrar ingreso» activo e importe positivo
+genera un ingreso independiente en la categoría Mantenimientos. Se toma la fecha
+de realización en Argentina. La fecha prevista no genera movimientos.
+Editar el monto lo sincroniza en ambos sentidos. Editar la fecha contable
+desde Finanzas conserva la fecha real del trabajo. Borrar el ingreso desde
+Finanzas desactiva la casilla y conserva el mantenimiento y el monto.
+
+## Clasificación de ingresos en el Excel mensual
+
+Los ingresos vinculados a un servicio o mantenimiento son profesionales.
+El resto son personales, independientemente de su categoría. La clasificación
+se calcula al exportar y no modifica los registros de Finanzas.

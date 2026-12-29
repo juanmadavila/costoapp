@@ -133,3 +133,10 @@ No rediseñar pantallas existentes sin autorización.
 No cambiar la paleta por módulo.
 No incorporar librerías visuales sin necesidad.
 No mezclar distintos estilos de botones y tarjetas.
+
+En Traza, el título de la sección activa y su acción principal van encima
+del selector, como en Finanzas. Se omiten subtítulos y encabezados repetidos.
+
+Las tarjetas de Servicios y Mantenimientos comparten cabecera con tipo,
+fecha, cliente e iconos de edición y eliminación. La agenda muestra
+el estado y la acción de completar en el pie.

@@ -56,11 +56,11 @@
 
 ## Futuro — No implementar sin autorización
 
-- Vinculación financiera por servicio.
+- Vinculación de gastos por servicio.
 - Rentabilidad por cliente.
 - Notificaciones externas.
 - Agenda avanzada.
-- Exportación de datos.
+- Exportación de datos fuera del Excel mensual de ingresos y gastos.
 
 ## Registro de avance
 
@@ -114,3 +114,74 @@ No marcar tareas como completadas sin verificar.
 - Se quitó la pantalla independiente de tipos de servicio. Se pueden crear desde el selector del modal de registro de servicio; al guardar, el nuevo tipo queda seleccionado y los datos del formulario se conservan.
 - Verificación: `pnpm exec tsc --noEmit --incremental false` y `pnpm build` correctos.
 - Ajuste posterior: PostgreSQL requería `unique (id, user_id)` explícito en `service_records`; se añadió a la migración 002, al esquema consolidado y como paso idempotente en la migración 003 para bases donde 002 ya estaba aplicada.
+
+### Sesión 2026-12-29 — Eliminación de servicios
+
+- Se agregó la confirmación en `app/page.tsx`, la migración `202612290001_delete_service.sql` y su definición en `supabase/schema.sql`. Se actualizaron DATA_MODEL y TRAZA_MODULE.
+- TypeScript y build correctos. PGlite verificó borrado simple, conservación, eliminación conjunta, reversión ante vínculos adicionales y aislamiento entre usuarios.
+- Pendiente aplicar la migración en Supabase y validar la interfaz con la cuenta de prueba.
+
+### Sesión 2026-12-29 — Monto cobrado por servicio
+
+- Alta, edición e historial en `app/page.tsx`. Campo opcional en `supabase/schema.sql` y migración `202612290002_service_amount.sql`. Documentado en DATA_MODEL y TRAZA_MODULE.
+- TypeScript y build correctos. PGlite verificó importes vacíos, cero, decimales, límite superior, rechazo de negativos y eliminación de servicios.
+- Pendiente aplicar la migración en Supabase y validar el formulario en el navegador.
+
+### Sesión 2026-12-29 — Ingresos vinculados
+
+- Casilla y confirmaciones en `app/page.tsx`. Migración `202612290003_service_income.sql` y esquema consolidado. Actualizados BUSINESS_RULES, DATA_MODEL y TRAZA_MODULE.
+- TypeScript y pruebas locales de sincronización, eliminación e importe desactualizado correctos.
+- Pendiente aplicar las migraciones en orden y validar el flujo en la interfaz con la cuenta de prueba.
+
+### Ajuste de cabecera de Traza
+
+- En `app/page.tsx` se unificaron título y acción sobre el selector. Se documentó el patrón en `UI_UX_GUIDELINES.md`.
+- TypeScript, build y renderizado aislado de las tres variantes correctos. Pendiente revisión visual en navegador.
+
+### Filtros desplegables de Traza
+
+- Panel compartido en `app/page.tsx` y comportamiento documentado en `TRAZA_MODULE.md`.
+- TypeScript, build y pruebas aisladas de renderizado, fechas, estado, búsqueda y recordatorios conservados correctos. Pendiente revisión visual en móvil.
+
+### Gestión de mantenimientos
+
+- Edición en todos los estados y eliminación confirmada en `app/page.tsx`. Se actualizó `TRAZA_MODULE.md`.
+- TypeScript y build correctos. La prueba local en PGlite confirmó que el servicio y el ingreso permanecen intactos. Pendiente revisión en navegador.
+
+### Tarjetas de Mantenimientos
+
+- Cabecera compartida en `app/page.tsx` y criterio registrado en `UI_UX_GUIDELINES.md`.
+- TypeScript, build y renderizado aislado de los tres estados correctos. Pendiente revisión visual en navegador.
+
+### Directorio paginado
+
+- Tabla adaptable en `app/page.tsx` y comportamiento descrito en `TRAZA_MODULE.md`.
+- TypeScript, build y renderizado aislado con 21 clientes correctos. Se verificaron búsquedas y reducción del número de páginas. Pendiente revisión visual en móvil.
+
+### Ingresos por mantenimiento
+
+- Actualizados `app/page.tsx`, `supabase/schema.sql`, migración `202612290004_maintenance_income.sql`, BUSINESS_RULES, DATA_MODEL y TRAZA_MODULE.
+- TypeScript y build correctos. PGlite validó cobros independientes, fecha argentina, sincronización, eliminación con control de importes y conservación de mantenimientos con sus ingresos.
+- Pendiente aplicar la migración y validar la interfaz en Supabase con la cuenta de prueba.
+
+### Reportes y Excel mensual
+
+- Nueva opción en `app/page.tsx`, panel en `components/reports.tsx`, consultas paginadas y agregación en `lib/report-data.ts`. `lib/report-excel.ts` carga write-excel-file bajo demanda para generar dos hojas .xlsx en el navegador (package.json y pnpm-lock.yaml).
+- Actualizados PROJECT_CONTEXT y TRAZA_MODULE. Sin cambios de esquema para reportes.
+- TypeScript y build correctos. Chrome con PWA y datos simulados a 375 px verificó navegación, cambio de período y Excel con 501 ingresos y un gasto. Se comprobaron fechas, importes y ausencia de fórmulas en el archivo.
+- Pendiente verificar las relaciones de ingresos en el proyecto Supabase real.
+
+### Selección de hojas del Excel mensual
+
+- Casillas en `components/reports.tsx`, consultas selectivas en `lib/report-data.ts` y hojas opcionales en `lib/report-excel.ts`. Documentado en TRAZA_MODULE.
+- TypeScript y build correctos. Chrome con datos simulados verificó las cuatro combinaciones y las consultas realizadas. Se revisaron las hojas y filas de los tres archivos. Pendiente validación con datos reales.
+
+### Tipo de gasto en Reportes
+
+- Se agregaron casillas Personal y Profesional en `components/reports.tsx` y el filtro en `lib/report-data.ts`. Documentado en TRAZA_MODULE.
+- TypeScript y build correctos. Chrome con datos simulados verificó ambos tipos juntos, cada tipo por separado y la selección vacía.
+
+### Tipo de ingreso en Reportes
+
+- Filtro compartido en `components/reports.tsx`, consulta en `lib/report-data.ts` y columna Tipo en `lib/report-excel.ts`. Actualizados TRAZA_MODULE y BUSINESS_RULES.
+- TypeScript y build correctos. Chrome con datos simulados verificó las selecciones y se validó la columna Tipo en cinco archivos Excel. Pendiente verificación con datos reales.

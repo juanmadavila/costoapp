@@ -1,5 +1,6 @@
 'use client'
 
+import dynamic from 'next/dynamic'
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowDownUp,
@@ -8,6 +9,8 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
   Filter,
   LogOut,
@@ -33,14 +36,18 @@ import { supabase } from '@/lib/supabase'
 
 type ExpenseType = 'Profesional' | 'Personal'
 type ModuleType = 'gastos' | 'ingresos'
-type AppArea = 'finanzas' | 'traza'
+const Reports = dynamic(() => import('@/components/reports'), {
+  loading: () => <p role="status" className="p-6 text-center">Cargando reportes…</p>,
+})
+
+type AppArea = 'finanzas' | 'traza' | 'reportes'
 type TrazaScreen = 'clientes' | 'servicios' | 'mantenimientos'
 type Currency = 'EUR' | 'ARS'
 
 type Client = { id: string; name: string; phone: string | null; address: string | null; notes: string | null }
 type ServiceType = { id: string; name: string; active: boolean }
-type ServiceRecord = { id: string; client_id: string; service_type_id: string; service_date: string; work_performed: string; recommendations: string | null }
-type MaintenanceReminder = { id: string; service_record_id: string; due_date: string; planned_work: string; status: 'pending' | 'completed' | 'cancelled'; completed_at: string | null }
+type ServiceRecord = { id: string; client_id: string; service_type_id: string; service_date: string; work_performed: string; amount_charged?: number | null; register_income: boolean; recommendations: string | null }
+type MaintenanceReminder = { id: string; amount_charged?: number | null; register_income?: boolean; service_record_id: string | null; original_service_label?: string | null; due_date: string; planned_work: string; status: 'pending' | 'completed' | 'cancelled'; completed_at: string | null }
 
 type Expense = {
   id: string
@@ -71,6 +78,8 @@ type ExpenseRow = {
 }
 
 type Income = {
+  serviceId?: string
+  maintenanceId?: string
   id: string
   date: string
   description: string
@@ -302,9 +311,179 @@ function PasswordRecoveryView({ onUpdatePassword, onBack, isDark, onToggleTheme 
   )
 }
 
+function maintenanceIncome(item: MaintenanceReminder) {
+  return item.status === 'completed' && item.register_income && item.amount_charged ? item.amount_charged : null
+}
+
+const clientsPerPage = 10
+
+function clientPageData(clients: Client[], query: string, requestedPage: number) {
+  const search = query.trim().toLocaleLowerCase('es')
+  const matches = clients.filter((client) =>
+    [client.name, client.phone, client.address].join(' ').toLocaleLowerCase('es').includes(search))
+  const total = matches.length
+  const pages = Math.max(1, Math.ceil(total / clientsPerPage))
+  const page = Math.min(requestedPage, pages)
+  const start = (page - 1) * clientsPerPage
+  return { rows: matches.slice(start, start + clientsPerPage), total, pages, page, start }
+}
+
+function ClientDirectory({ data, onPage, onEdit, onDelete }: {
+  data: ReturnType<typeof clientPageData>
+  onPage: (page: number) => void
+  onEdit: (client: Client) => void
+  onDelete: (client: Client) => void
+}) {
+  const { rows, total, pages, page, start } = data
+  const pageButton = 'inline-flex min-h-10 items-center gap-1 rounded-lg border border-border px-2 font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40'
+  return (
+    <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <table aria-label="Clientes" className="block w-full table-fixed text-left text-sm md:table">
+        <thead className="hidden bg-muted text-xs font-medium text-muted-foreground md:table-header-group">
+          <tr>
+            <th scope="col" className="w-[23%] px-4 py-3">Nombre</th>
+            <th scope="col" className="w-[18%] px-4 py-3">Teléfono</th>
+            <th scope="col" className="w-[23%] px-4 py-3">Dirección</th>
+            <th scope="col" className="px-4 py-3">Notas</th>
+            <th scope="col" className="w-28 px-4 py-3 text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody className="block divide-y divide-border md:table-row-group">
+          {rows.map((client) => (
+            <tr key={client.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 break-words p-4 hover:bg-muted/50 md:table-row">
+              <th scope="row" className="font-semibold md:px-4 md:py-3">{client.name}</th>
+              {([['Teléfono', client.phone], ['Dirección', client.address], ['Notas', client.notes]] as const).map(([label, value]) => (
+                <td key={label} className={`col-start-1 whitespace-pre-wrap text-muted-foreground md:table-cell md:px-4 md:py-3 ${value ? '' : 'hidden'}`}>
+                  <span className="font-medium md:hidden">{label} </span>{value || '—'}
+                </td>
+              ))}
+              <td className="col-start-2 row-start-1 md:px-3 md:py-2">
+                <div className="flex justify-end">
+                  <button type="button" aria-label={`Editar ${client.name}`} onClick={() => onEdit(client)} className="rounded-lg p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+                    <Pencil className="size-4" />
+                  </button>
+                  <button type="button" aria-label={`Eliminar ${client.name}`} onClick={() => onDelete(client)} className="rounded-lg p-2.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <nav aria-label="Paginación de clientes" className="flex flex-col items-center justify-between gap-2 border-t border-border px-3 py-3 text-xs sm:flex-row sm:px-4 sm:text-sm">
+        <span aria-live="polite" className="text-muted-foreground">{start + 1}–{start + rows.length} de {total} {total === 1 ? 'cliente' : 'clientes'}</span>
+        {pages > 1 && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button type="button" className={pageButton} disabled={page === 1} onClick={() => onPage(page - 1)}>
+              <ChevronLeft className="size-4" />Anterior
+            </button>
+            <span>Página {page} de {pages}</span>
+            <button type="button" className={pageButton} disabled={page === pages} onClick={() => onPage(page + 1)}>
+              Siguiente<ChevronRight className="size-4" />
+            </button>
+          </div>
+        )}
+      </nav>
+    </div>
+  )
+}
+
+function TrazaCardHeader({ kind, title, typeName, date, onEdit, onDelete, disabled }: {
+  kind: 'servicio' | 'mantenimiento'
+  title: string
+  typeName: string
+  date: string
+  onEdit: () => void
+  onDelete: () => void
+  disabled?: boolean
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="break-words rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{typeName}</span>
+          <time dateTime={date} className="text-xs text-muted-foreground">
+            {new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))}
+          </time>
+        </div>
+        <h3 className="break-words font-serif text-xl font-semibold">{title}</h3>
+      </div>
+      <div className="flex shrink-0 gap-1">
+        <button type="button" disabled={disabled} onClick={onEdit} aria-label={`Editar ${kind}`} title={`Editar ${kind}`}
+          className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-60">
+          <Pencil className="size-4" />
+        </button>
+        <button type="button" disabled={disabled} onClick={onDelete} aria-label={`Eliminar ${kind}`} title={`Eliminar ${kind}`}
+          className="rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-60">
+          <Trash2 className="size-4" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const emptyFilters = { client: '', type: '', from: '', to: '', query: '' }
+type TrazaFilters = typeof emptyFilters
+
+function activeFilterCount(filters: TrazaFilters) {
+  return Object.values(filters).filter((value) => value.trim()).length
+}
+
+function TrazaFilterPanel({ filters, onChange, clients, types, maintenance = false }: {
+  filters: TrazaFilters
+  onChange: (filters: TrazaFilters) => void
+  clients: Client[]
+  types: ServiceType[]
+  maintenance?: boolean
+}) {
+  const count = activeFilterCount(filters)
+  const label = 'flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground'
+  const field = 'min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground'
+  return (
+    <details className="group mb-5 rounded-2xl border border-border bg-card shadow-sm">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 text-sm font-medium hover:bg-muted [&::-webkit-details-marker]:hidden">
+        <Filter className="size-4" /> Filtros
+        {count > 0 && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{count} {count === 1 ? 'activo' : 'activos'}</span>}
+        <ChevronDown className="ml-auto size-4 group-open:rotate-180" />
+      </summary>
+      <div className="grid gap-3 border-t border-border p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <label className={label}>Cliente
+          <select className={field} value={filters.client} onChange={(event) => onChange({ ...filters, client: event.target.value })}>
+            <option value="">Todos</option>
+            {clients.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <label className={label}>Tipo de servicio
+          <select className={field} value={filters.type} onChange={(event) => onChange({ ...filters, type: event.target.value })}>
+            <option value="">Todos</option>
+            {types.map((item) => <option key={item.id} value={item.id}>{item.name}{item.active ? '' : ' (inactivo)'}</option>)}
+          </select>
+        </label>
+        <label className={label}>{maintenance ? 'Fecha prevista desde' : 'Desde'}
+          <input className={field} type="date" max={filters.to} value={filters.from} onChange={(event) => onChange({ ...filters, from: event.target.value })} />
+        </label>
+        <label className={label}>{maintenance ? 'Fecha prevista hasta' : 'Hasta'}
+          <input className={field} type="date" min={filters.from} value={filters.to} onChange={(event) => onChange({ ...filters, to: event.target.value })} />
+        </label>
+        {filters.to && filters.from > filters.to && <p role="alert" className="col-span-full text-sm text-destructive">La fecha inicial debe ser anterior o igual a la final.</p>}
+        <label className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-input px-3 py-2 text-muted-foreground sm:col-span-2 lg:col-span-3">
+          <Search className="size-4 shrink-0" />
+          <input type="search" aria-label={maintenance ? 'Buscar mantenimientos' : 'Buscar servicios'} value={filters.query}
+            onChange={(event) => onChange({ ...filters, query: event.target.value })}
+            placeholder={maintenance ? 'Cliente, tipo o trabajo previsto' : 'Buscar por cliente, tipo, trabajo o recomendación'}
+            className="min-w-0 flex-1 bg-transparent text-sm text-foreground" />
+        </label>
+        <button type="button" onClick={() => onChange(emptyFilters)} className="min-h-11 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">Limpiar filtros</button>
+      </div>
+    </details>
+  )
+}
+
 export default function Page() {
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [incomes, setIncomes] = useState<Income[]>([])
+  const [financeRevision, setFinanceRevision] = useState(0)
   const [activeModule, setActiveModule] = useState<ModuleType>('gastos')
   const [activeArea, setActiveArea] = useState<AppArea>('finanzas')
   const [trazaScreen, setTrazaScreen] = useState<TrazaScreen>('servicios')
@@ -316,6 +495,8 @@ export default function Page() {
   const [trazaError, setTrazaError] = useState('')
   const [trazaNotice, setTrazaNotice] = useState('')
   const [clientQuery, setClientQuery] = useState('')
+  const [clientPage, setClientPage] = useState(1)
+  const directory = useMemo(() => clientPageData(clients, clientQuery, clientPage), [clients, clientQuery, clientPage])
   const [isClientFormOpen, setIsClientFormOpen] = useState(false)
   const [editingClient, setEditingClient] = useState<Client | null>(null)
   const [clientForm, setClientForm] = useState({ name: '', phone: '', address: '', notes: '' })
@@ -323,18 +504,17 @@ export default function Page() {
   const [serviceTypeForm, setServiceTypeForm] = useState('')
   const [returnToServiceForm, setReturnToServiceForm] = useState(false)
   const [isSavingTraza, setIsSavingTraza] = useState(false)
-  const [serviceQuery, setServiceQuery] = useState('')
-  const [serviceClientFilter, setServiceClientFilter] = useState('')
-  const [serviceTypeFilter, setServiceTypeFilter] = useState('')
-  const [serviceDateFrom, setServiceDateFrom] = useState('')
-  const [serviceDateTo, setServiceDateTo] = useState('')
+  const [serviceFilters, setServiceFilters] = useState(emptyFilters)
+  const [maintenanceFilters, setMaintenanceFilters] = useState(emptyFilters)
+  const { client: serviceClientFilter, type: serviceTypeFilter, from: serviceDateFrom, to: serviceDateTo, query: serviceQuery } = serviceFilters
   const [isServiceFormOpen, setIsServiceFormOpen] = useState(false)
+  const [serviceToDelete, setServiceToDelete] = useState<ServiceRecord | null>(null)
   const [editingService, setEditingService] = useState<ServiceRecord | null>(null)
-  const [serviceForm, setServiceForm] = useState({ clientId: '', serviceTypeId: '', date: today(), work: '', recommendations: '' })
+  const [serviceForm, setServiceForm] = useState({ clientId: '', serviceTypeId: '', date: today(), work: '', amount: '', registerIncome: true, recommendations: '' })
   const [maintenanceFilter, setMaintenanceFilter] = useState<'pending' | 'completed' | 'all'>('pending')
   const [isMaintenanceFormOpen, setIsMaintenanceFormOpen] = useState(false)
   const [editingMaintenance, setEditingMaintenance] = useState<MaintenanceReminder | null>(null)
-  const [maintenanceForm, setMaintenanceForm] = useState({ serviceRecordId: '', dueDate: today(), plannedWork: '' })
+  const [maintenanceForm, setMaintenanceForm] = useState({ serviceRecordId: '', dueDate: today(), plannedWork: '', amount: '', registerIncome: true })
   const [activeType, setActiveType] = useState<'Todos' | ExpenseType>('Todos')
   const [month, setMonth] = useState(currentMonth)
   const [query, setQuery] = useState('')
@@ -385,6 +565,7 @@ export default function Page() {
     if (!userId) {
       setClients([])
       setServiceTypes([])
+      setServiceToDelete(null)
       setServiceRecords([])
       setMaintenanceReminders([])
       setTrazaError('')
@@ -397,8 +578,8 @@ export default function Page() {
     Promise.all([
       supabase.from('clients').select('id, name, phone, address, notes').eq('user_id', userId).order('name'),
       supabase.from('service_types').select('id, name, active').eq('user_id', userId).order('name'),
-      supabase.from('service_records').select('id, client_id, service_type_id, service_date, work_performed, recommendations').eq('user_id', userId).order('service_date', { ascending: false }),
-      supabase.from('maintenance_reminders').select('id, service_record_id, due_date, planned_work, status, completed_at').eq('user_id', userId).order('due_date'),
+      supabase.from('service_records').select('*').eq('user_id', userId).order('service_date', { ascending: false }),
+      supabase.from('maintenance_reminders').select('*').eq('user_id', userId).order('due_date'),
     ]).then(([clientsResult, typesResult, servicesResult, remindersResult]) => {
       if (!current) return
       if (clientsResult.error || typesResult.error || servicesResult.error || remindersResult.error) {
@@ -499,49 +680,111 @@ export default function Page() {
     event.preventDefault()
     if (!userId || isSavingTraza) return
     const work = serviceForm.work.trim()
+    const amount = serviceForm.amount.trim()
+    if (amount && !/^\d{1,10}([.,]\d{1,2})?$/.test(amount)) {
+      setTrazaError('Ingresa un monto de hasta 10 cifras y 2 decimales, sin separadores de miles.')
+      return
+    }
     if (!serviceForm.clientId || !serviceForm.serviceTypeId || !serviceForm.date || !work) {
       setTrazaError('Completa cliente, tipo, fecha y trabajo realizado.')
       return
     }
+    const amountCharged = amount ? Number(amount.replace(',', '.')) : null
+    if (editingService?.register_income && editingService.amount_charged &&
+      (!serviceForm.registerIncome || !amountCharged) &&
+      !window.confirm(`Se eliminará de Finanzas el ingreso de ${money.format(editingService.amount_charged)}. ¿Guardar los cambios?`)) return
     setIsSavingTraza(true)
     setTrazaError('')
     setTrazaNotice('')
     const values = {
+      register_income: serviceForm.registerIncome,
       client_id: serviceForm.clientId,
       service_type_id: serviceForm.serviceTypeId,
       service_date: serviceForm.date,
       work_performed: work,
+      amount_charged: amountCharged,
       recommendations: serviceForm.recommendations.trim() || null,
     }
     const result = editingService
-      ? await supabase.from('service_records').update(values).eq('id', editingService.id).eq('user_id', userId).select('id, client_id, service_type_id, service_date, work_performed, recommendations').single()
-      : await supabase.from('service_records').insert({ ...values, user_id: userId }).select('id, client_id, service_type_id, service_date, work_performed, recommendations').single()
+      ? await supabase.from('service_records').update(values).eq('id', editingService.id).eq('user_id', userId)
+        .eq('register_income', editingService.register_income)
+        .filter('amount_charged', editingService.amount_charged == null ? 'is' : 'eq', editingService.amount_charged ?? null)
+        .select('*').single()
+      : await supabase.from('service_records').insert({ ...values, user_id: userId }).select('*').single()
     setIsSavingTraza(false)
     if (result.error) {
-      setTrazaError(result.error.message)
+      setTrazaError(result.error.code === 'PGRST116'
+        ? 'El servicio cambió. Recarga la página y revisa el monto antes de guardar.'
+        : result.error.code === 'PGRST204'
+        ? 'Falta aplicar la migración de ingresos por servicio en Supabase.'
+        : result.error.message)
       return
     }
     const savedService = result.data as ServiceRecord
+    setFinanceRevision((version) => version + 1)
     setServiceRecords((items) => (editingService
       ? items.map((item) => item.id === savedService.id ? savedService : item)
       : [...items, savedService]).sort((a, b) => b.service_date.localeCompare(a.service_date)))
     setIsServiceFormOpen(false)
     setEditingService(null)
-    setServiceForm({ clientId: '', serviceTypeId: '', date: today(), work: '', recommendations: '' })
+    setServiceForm({ clientId: '', serviceTypeId: '', date: today(), work: '', amount: '', registerIncome: true, recommendations: '' })
     setTrazaNotice(editingService ? 'Servicio actualizado.' : 'Servicio registrado.')
   }
 
   function openNewService(clientId = '') {
     setEditingService(null)
-    setServiceForm({ clientId, serviceTypeId: serviceTypes.find((item) => item.active)?.id ?? '', date: today(), work: '', recommendations: '' })
+    setServiceForm({ clientId, serviceTypeId: serviceTypes.find((item) => item.active)?.id ?? '', date: today(), work: '', amount: '', registerIncome: true, recommendations: '' })
     setTrazaError('')
     setTrazaNotice('')
     setIsServiceFormOpen(true)
   }
 
+  const linkedReminders = serviceToDelete
+    ? maintenanceReminders.filter((item) => item.service_record_id === serviceToDelete.id)
+    : []
+
+  async function deleteService(deleteReminders: boolean) {
+    if (!userId || !serviceToDelete || isSavingTraza) return
+    setIsSavingTraza(true)
+    const { id } = serviceToDelete
+    const serviceArgs = {
+      service_id: id,
+      expected_amount: serviceToDelete.register_income && serviceToDelete.amount_charged ? serviceToDelete.amount_charged : null,
+    }
+    const { data, error } = deleteReminders && linkedReminders.length
+      ? await supabase.rpc('delete_service_and_maintenance', {
+          ...serviceArgs,
+          reminders: linkedReminders.map((item) => ({ id: item.id, status: item.status, amount: maintenanceIncome(item) })),
+        })
+      : await supabase.rpc('delete_service_with_income', {
+          ...serviceArgs,
+          reminder_ids: linkedReminders.map((item) => item.id),
+          delete_reminders: deleteReminders,
+        })
+    setIsSavingTraza(false)
+    setServiceToDelete(null)
+    if (error) {
+      setTrazaError(error.code === 'PGRST202'
+        ? 'Falta aplicar la migración de ingresos correspondiente en Supabase.'
+        : 'No se pudo eliminar el servicio. Recarga la página y revisa el ingreso y los mantenimientos asociados.')
+      return
+    }
+    setIncomes((items) => items.filter((item) => item.serviceId !== id))
+    setFinanceRevision((version) => version + 1)
+    setServiceRecords((items) => items.filter((item) => item.id !== id))
+    setMaintenanceReminders((items) => deleteReminders
+      ? items.filter((item) => item.service_record_id !== id)
+      : items.map((item) => item.service_record_id === id
+        ? { ...item, service_record_id: null, original_service_label: data }
+        : item))
+    setTrazaNotice(!linkedReminders.length ? 'Servicio eliminado.' : deleteReminders
+      ? 'Se eliminaron el servicio y sus mantenimientos.'
+      : 'Servicio eliminado. Los mantenimientos siguen en la agenda.')
+  }
+
   function openEditService(service: ServiceRecord) {
     setEditingService(service)
-    setServiceForm({ clientId: service.client_id, serviceTypeId: service.service_type_id, date: service.service_date, work: service.work_performed, recommendations: service.recommendations ?? '' })
+    setServiceForm({ clientId: service.client_id, serviceTypeId: service.service_type_id, date: service.service_date, work: service.work_performed, amount: service.amount_charged?.toString() ?? '', registerIncome: service.register_income ?? false, recommendations: service.recommendations ?? '' })
     setTrazaError('')
     setTrazaNotice('')
     setIsServiceFormOpen(true)
@@ -549,7 +792,7 @@ export default function Page() {
 
   function openNewMaintenanceReminder(serviceRecordId = '') {
     setEditingMaintenance(null)
-    setMaintenanceForm({ serviceRecordId, dueDate: today(), plannedWork: '' })
+    setMaintenanceForm({ serviceRecordId, dueDate: today(), plannedWork: '', amount: '', registerIncome: true })
     setTrazaError('')
     setTrazaNotice('')
     setIsMaintenanceFormOpen(true)
@@ -557,7 +800,8 @@ export default function Page() {
 
   function openEditMaintenance(reminder: MaintenanceReminder) {
     setEditingMaintenance(reminder)
-    setMaintenanceForm({ serviceRecordId: reminder.service_record_id, dueDate: reminder.due_date, plannedWork: reminder.planned_work })
+    setMaintenanceForm({ serviceRecordId: reminder.service_record_id ?? '', dueDate: reminder.due_date, plannedWork: reminder.planned_work,
+      amount: reminder.amount_charged?.toString() ?? '', registerIncome: reminder.register_income ?? true })
     setTrazaError('')
     setTrazaNotice('')
     setIsMaintenanceFormOpen(true)
@@ -567,49 +811,105 @@ export default function Page() {
     event.preventDefault()
     if (!userId || isSavingTraza) return
     const plannedWork = maintenanceForm.plannedWork.trim()
-    if (!maintenanceForm.serviceRecordId || !maintenanceForm.dueDate || !plannedWork) {
+    const amount = maintenanceForm.amount.trim()
+    if (amount && !/^\d{1,10}([.,]\d{1,2})?$/.test(amount)) {
+      setTrazaError('Ingresa un monto de hasta 10 cifras y 2 decimales, sin separadores de miles.')
+      return
+    }
+    const amountCharged = amount ? Number(amount.replace(',', '.')) : null
+    if ((!maintenanceForm.serviceRecordId && editingMaintenance?.service_record_id !== null) || !maintenanceForm.dueDate || !plannedWork) {
       setTrazaError('Completa servicio, fecha y trabajo planificado.')
       return
     }
+    const previousIncome = editingMaintenance && maintenanceIncome(editingMaintenance)
+    if (previousIncome && (!amountCharged || !maintenanceForm.registerIncome) &&
+      !window.confirm(`Se eliminará el ingreso del mantenimiento de ${money.format(previousIncome)}. ¿Guardar los cambios?`)) return
     setIsSavingTraza(true)
     setTrazaError('')
     setTrazaNotice('')
-    const values = { service_record_id: maintenanceForm.serviceRecordId, due_date: maintenanceForm.dueDate, planned_work: plannedWork }
+    const values = {
+      service_record_id: maintenanceForm.serviceRecordId || null,
+      ...(editingMaintenance?.service_record_id === null && maintenanceForm.serviceRecordId ? { original_service_label: null } : {}),
+      due_date: maintenanceForm.dueDate,
+      planned_work: plannedWork,
+      amount_charged: amountCharged,
+      register_income: maintenanceForm.registerIncome,
+    }
     const result = editingMaintenance
-      ? await supabase.from('maintenance_reminders').update(values).eq('id', editingMaintenance.id).eq('user_id', userId).select('id, service_record_id, due_date, planned_work, status, completed_at').single()
-      : await supabase.from('maintenance_reminders').insert({ ...values, user_id: userId }).select('id, service_record_id, due_date, planned_work, status, completed_at').single()
+      ? await supabase.from('maintenance_reminders').update(values).eq('id', editingMaintenance.id).eq('user_id', userId)
+          .eq('status', editingMaintenance.status).eq('register_income', editingMaintenance.register_income ?? false)
+          .filter('amount_charged', editingMaintenance.amount_charged == null ? 'is' : 'eq', editingMaintenance.amount_charged ?? null)
+          .select('*').single()
+      : await supabase.from('maintenance_reminders').insert({ ...values, user_id: userId }).select('*').single()
     setIsSavingTraza(false)
     if (result.error) {
-      setTrazaError(result.error.message)
+      setTrazaError(result.error.code === 'PGRST204' ? 'Falta aplicar la migración de ingresos de mantenimientos en Supabase.'
+        : 'No se pudo guardar el mantenimiento. Recarga la página y revisa los datos.')
       return
     }
+    if (editingMaintenance?.status === 'completed') setFinanceRevision((version) => version + 1)
     const savedReminder = result.data as MaintenanceReminder
     setMaintenanceReminders((items) => (editingMaintenance
       ? items.map((item) => item.id === savedReminder.id ? savedReminder : item)
       : [...items, savedReminder]).sort((a, b) => a.due_date.localeCompare(b.due_date)))
     setIsMaintenanceFormOpen(false)
     setEditingMaintenance(null)
-    setMaintenanceForm({ serviceRecordId: '', dueDate: today(), plannedWork: '' })
-    setMaintenanceFilter('pending')
-    setTrazaNotice(editingMaintenance ? 'Mantenimiento reprogramado.' : 'Mantenimiento programado.')
+    setMaintenanceForm({ serviceRecordId: '', dueDate: today(), plannedWork: '', amount: '', registerIncome: true })
+    if (!editingMaintenance) setMaintenanceFilter('pending')
+    setTrazaNotice(editingMaintenance ? 'Mantenimiento actualizado.' : 'Mantenimiento programado.')
+  }
+
+  async function deleteMaintenance(reminder: MaintenanceReminder) {
+    if (!userId || isSavingTraza) return
+    const date = reminder.due_date.split('-').reverse().join('/')
+    const work = reminder.planned_work.length > 100 ? reminder.planned_work.slice(0, 100) + '…' : reminder.planned_work
+    const income = maintenanceIncome(reminder)
+    const warning = income ? `También se eliminará el ingreso de ${money.format(income)} de este mantenimiento.` : 'Solo se eliminará este mantenimiento.'
+    if (!window.confirm(`¿Eliminar el mantenimiento del ${date} «${work}»?\n\n${warning} El servicio y su ingreso se conservarán. Esta acción no se puede deshacer.`)) return
+
+    setIsSavingTraza(true)
+    setTrazaError('')
+    setTrazaNotice('')
+    const { error } = await supabase.rpc('delete_maintenance_checked', {
+      reminder_id: reminder.id, expected_service: reminder.service_record_id,
+      expected_status: reminder.status, expected_amount: income,
+    })
+    setIsSavingTraza(false)
+    if (error) {
+      setTrazaError('No se pudo eliminar el mantenimiento. Recarga la página y revisa su estado e ingreso.')
+      return
+    }
+    setMaintenanceReminders((items) => items.filter((item) => item.id !== reminder.id))
+    setIncomes((items) => items.filter((item) => item.maintenanceId !== reminder.id))
+    setFinanceRevision((version) => version + 1)
+    setTrazaNotice('Mantenimiento eliminado.')
   }
 
   async function completeMaintenance(reminder: MaintenanceReminder) {
-    if (!userId || reminder.status !== 'pending') return
+    if (!userId || isSavingTraza || reminder.status !== 'pending') return
+    setIsSavingTraza(true)
     setTrazaError('')
     setTrazaNotice('')
     const completedAt = new Date().toISOString()
-    const { data, error } = await supabase.from('maintenance_reminders').update({ status: 'completed', completed_at: completedAt }).eq('id', reminder.id).eq('user_id', userId).eq('status', 'pending').select('id, service_record_id, due_date, planned_work, status, completed_at').maybeSingle()
+    const { data, error } = await supabase.from('maintenance_reminders')
+      .update({ status: 'completed', completed_at: completedAt })
+      .eq('id', reminder.id).eq('user_id', userId).eq('status', 'pending')
+      .eq('register_income', reminder.register_income ?? false)
+      .filter('amount_charged', reminder.amount_charged == null ? 'is' : 'eq', reminder.amount_charged ?? null)
+      .select('*').maybeSingle()
+    setIsSavingTraza(false)
     if (error) {
-      setTrazaError(error.message)
+      setTrazaError('No se pudo completar el mantenimiento. Verifica la migración de ingresos de mantenimientos en Supabase.')
       return
     }
     if (!data) {
-      setTrazaError('El mantenimiento ya no está pendiente. Actualiza la pantalla para ver su estado actual.')
+      setTrazaError('El mantenimiento cambió. Actualiza la pantalla y revisa su estado y monto.')
       return
     }
     setMaintenanceReminders((items) => items.map((item) => item.id === reminder.id ? data as MaintenanceReminder : item))
-    setTrazaNotice('Mantenimiento marcado como realizado.')
+    const income = maintenanceIncome(data as MaintenanceReminder)
+    if (income) setFinanceRevision((version) => version + 1)
+    setTrazaNotice(income ? `Mantenimiento realizado. Se registró un ingreso de ${money.format(income)}.` : 'Mantenimiento marcado como realizado.')
   }
 
   useEffect(() => {
@@ -693,7 +993,31 @@ export default function Page() {
   const overdueReminders = pendingReminders.filter((reminder) => reminder.due_date < todayValue)
   const todayReminders = pendingReminders.filter((reminder) => reminder.due_date === todayValue)
   const futureReminders = pendingReminders.filter((reminder) => reminder.due_date > todayValue)
+  const servicesById = new Map(serviceRecords.map((service) => [service.id, service]))
+  const hasMaintenanceFilters = activeFilterCount(maintenanceFilters) > 0
+  const selectedClient = clients.find((item) => item.id === maintenanceFilters.client)
+  const selectedType = serviceTypes.find((item) => item.id === maintenanceFilters.type)
   const visibleReminders = maintenanceReminders
+    .filter((reminder) => {
+      const { client, type, from, to, query } = maintenanceFilters
+      if (!hasMaintenanceFilters) return true
+      if ((from && reminder.due_date < from) || (to && reminder.due_date > to)) return false
+      const service = servicesById.get(reminder.service_record_id ?? '')
+      const original = reminder.original_service_label ?? ''
+      if (service) {
+        if (client && service.client_id !== client) return false
+        if (type && service.service_type_id !== type) return false
+      } else {
+        // Los recordatorios conservados solo guardan «cliente · tipo».
+        if (client && (!selectedClient || !original.startsWith(`${selectedClient.name} · `))) return false
+        if (type && (!selectedType || !original.endsWith(` · ${selectedType.name}`))) return false
+      }
+      if (!query.trim()) return true
+      const context = service
+        ? [clients.find((item) => item.id === service.client_id)?.name, serviceTypes.find((item) => item.id === service.service_type_id)?.name].join(' ')
+        : original
+      return `${context} ${reminder.planned_work}`.toLocaleLowerCase('es').includes(query.trim().toLocaleLowerCase('es'))
+    })
     .filter((reminder) => maintenanceFilter === 'all' || reminder.status === maintenanceFilter)
     .sort((a, b) => a.due_date.localeCompare(b.due_date))
 
@@ -767,14 +1091,16 @@ export default function Page() {
       return
     }
 
+    let current = true
     setIsLoading(true)
     Promise.all([
       supabase.from('expenses').select('id, spent_on, description, category, type, amount, project, notes, installment_group_id, installment_number, installment_count').eq('user_id', userId).order('spent_on', { ascending: false }),
-      supabase.from('incomes').select('id, received_on, description, category, amount, source, notes').eq('user_id', userId).order('received_on', { ascending: false }),
+      supabase.from('incomes').select('*').eq('user_id', userId).order('received_on', { ascending: false }),
       supabase.from('monthly_budgets').select('type, amount').eq('user_id', userId).eq('month', monthStart(month)),
       supabase.from('monthly_income_goals').select('amount').eq('user_id', userId).eq('month', monthStart(month)).maybeSingle(),
     ])
       .then(([expensesResult, incomesResult, budgetsResult, incomeGoalResult]) => {
+        if (!current) return
         if (expensesResult.error) throw expensesResult.error
         if (incomesResult.error) throw incomesResult.error
         if (budgetsResult.error) throw budgetsResult.error
@@ -804,6 +1130,8 @@ export default function Page() {
         setIncomes(
           (incomesResult.data ?? []).map((income) => ({
             id: income.id,
+            maintenanceId: income.maintenance_reminder_id ?? undefined,
+            serviceId: income.service_record_id ?? undefined,
             date: income.received_on,
             description: income.description,
             category: income.category,
@@ -832,13 +1160,15 @@ export default function Page() {
         setMonthlyIncomeGoal(incomeGoalResult.data ? String(incomeGoalResult.data.amount) : '')
       })
       .catch(() => {
+        if (!current) return
         setExpenses([])
         setIncomes([])
         setMonthlyBudgets({})
         setMonthlyIncomeGoal('')
       })
-      .finally(() => setIsLoading(false))
-  }, [userId, month])
+      .finally(() => { if (current) setIsLoading(false) })
+    return () => { current = false }
+  }, [userId, month, financeRevision])
 
   const filteredExpenses = useMemo(
     () =>
@@ -1152,9 +1482,14 @@ export default function Page() {
       ? await supabase.from('incomes').update(values).eq('id', editingIncome.id).eq('user_id', userId).select('id, received_on, description, category, amount, source, notes').single()
       : await supabase.from('incomes').insert({ ...values, user_id: userId }).select('id, received_on, description, category, amount, source, notes').single()
 
-    if (result.error) return
+    if (result.error) {
+      window.alert('No se pudo guardar el ingreso.')
+      return
+    }
 
     const saved: Income = {
+      serviceId: editingIncome?.serviceId,
+      maintenanceId: editingIncome?.maintenanceId,
       id: result.data.id,
       date: result.data.received_on,
       description: result.data.description,
@@ -1164,15 +1499,34 @@ export default function Page() {
       notes: result.data.notes ?? undefined,
     }
 
+    if (saved.maintenanceId) {
+      setMaintenanceReminders((items) => items.map((item) => item.id === saved.maintenanceId ? { ...item, amount_charged: saved.amount } : item))
+    }
+    if (saved.serviceId) {
+      setServiceRecords((items) => items.map((item) => item.id === saved.serviceId
+        ? { ...item, amount_charged: saved.amount, service_date: saved.date }
+        : item).sort((a, b) => b.service_date.localeCompare(a.service_date)))
+    }
     setIncomes((current) => editingIncome ? current.map((income) => income.id === saved.id ? saved : income) : [saved, ...current])
     setIsIncomeFormOpen(false)
   }
 
   async function deleteIncome(id: string) {
-    if (!userId || !window.confirm('¿Eliminar este ingreso?')) return
+    const { serviceId, maintenanceId } = incomes.find((income) => income.id === id) ?? {}
+    if (!userId || !window.confirm(maintenanceId
+      ? '¿Eliminar este ingreso? El mantenimiento conservará el monto y se desmarcará «Registrar ingreso».'
+      : serviceId
+      ? '¿Eliminar este ingreso? El servicio conservará el monto cobrado y se desmarcará «Registrar ingreso».'
+      : '¿Eliminar este ingreso?')) return
 
     const result = await supabase.from('incomes').delete().eq('id', id).eq('user_id', userId)
-    if (!result.error) setIncomes((current) => current.filter((income) => income.id !== id))
+    if (result.error) {
+      window.alert('No se pudo eliminar el ingreso.')
+      return
+    }
+    if (maintenanceId) setMaintenanceReminders((items) => items.map((item) => item.id === maintenanceId ? { ...item, register_income: false } : item))
+    if (serviceId) setServiceRecords((items) => items.map((item) => item.id === serviceId ? { ...item, register_income: false } : item))
+    setIncomes((current) => current.filter((income) => income.id !== id))
   }
 
   async function login(email: string, password: string) {
@@ -1276,13 +1630,70 @@ export default function Page() {
         </div>
       )}
 
+      {serviceToDelete && (
+        <dialog ref={(node) => { if (node && !node.open) node.showModal() }}
+          onCancel={(event) => { event.preventDefault(); if (!isSavingTraza) setServiceToDelete(null) }}
+          aria-labelledby="delete-service-title"
+          className="m-auto w-[92%] max-w-md rounded-2xl bg-card p-6 text-foreground shadow-2xl backdrop:bg-foreground/35">
+          <h2 id="delete-service-title" className="font-serif text-2xl font-semibold">¿Eliminar servicio?</h2>
+          <p className="mt-3 text-sm font-medium">{clients.find((item) => item.id === serviceToDelete.client_id)?.name} · {serviceToDelete.service_date.split('-').reverse().join('/')}</p>
+          <p className="mt-1 line-clamp-3 break-words text-sm text-muted-foreground">{serviceToDelete.work_performed}</p>
+          {serviceToDelete.register_income && !!serviceToDelete.amount_charged && (
+            <p role="alert" className="mt-4 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+              También se eliminará de Finanzas el ingreso de <strong>{money.format(serviceToDelete.amount_charged)}</strong>.
+            </p>
+          )}
+          {linkedReminders.length > 0 && (
+            <>
+              <p className="mt-4 text-sm">{linkedReminders.length === 1
+                ? '¿También quieres eliminar el mantenimiento asociado?'
+                : `¿También quieres eliminar los ${linkedReminders.length} mantenimientos asociados?`}</p>
+              {linkedReminders.some(maintenanceIncome) && (
+                <p className="mt-2 text-sm text-destructive" role="alert">
+                  Si eliges eliminar todo, también se borrarán los ingresos de estos mantenimientos por {money.format(linkedReminders.reduce((total, item) => total + (maintenanceIncome(item) ?? 0), 0))}.
+                </p>
+              )}
+              <ul className="mt-2 max-h-36 overflow-auto text-sm text-muted-foreground">
+                {linkedReminders.map((item) => <li key={item.id} className="break-words py-1">
+                  {item.due_date.split('-').reverse().join('/')} · {item.status === 'completed' ? 'Realizado' : item.status === 'pending' ? 'Pendiente' : 'Cancelado'} · {item.planned_work}
+                  {maintenanceIncome(item) && <strong> · {money.format(item.amount_charged ?? 0)}</strong>}
+                </li>)}
+              </ul>
+            </>
+          )}
+          <p className="my-4 text-sm text-muted-foreground">Esta acción no se puede deshacer.</p>
+          <fieldset disabled={isSavingTraza} className="flex flex-col gap-2 text-sm font-semibold disabled:opacity-60">
+            <button type="button" onClick={() => setServiceToDelete(null)} className="rounded-xl border border-border p-3 hover:bg-muted">Cancelar</button>
+            {linkedReminders.length > 0 && <button type="button" onClick={() => void deleteService(false)} className="rounded-xl border border-border p-3 hover:bg-muted">{serviceToDelete.register_income && serviceToDelete.amount_charged ? 'Eliminar servicio e ingreso y conservar mantenimientos' : 'Eliminar solo el servicio'}</button>}
+            <button type="button" onClick={() => void deleteService(true)} className="rounded-xl bg-destructive/10 p-3 text-destructive hover:bg-destructive/20">
+              {isSavingTraza ? 'Eliminando…' : linkedReminders.length ? 'Eliminar todo' : serviceToDelete.register_income && serviceToDelete.amount_charged ? 'Eliminar servicio e ingreso' : 'Eliminar servicio'}
+            </button>
+          </fieldset>
+        </dialog>
+      )}
       {isServiceFormOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/35 p-0 sm:items-center sm:p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="service-form-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-card p-6 shadow-2xl sm:max-w-xl sm:rounded-2xl">
             <div className="mb-5 flex items-start justify-between"><div><p className="mb-1 font-mono text-xs uppercase tracking-wider text-primary">Historial de Traza</p><h2 id="service-form-title" className="font-serif text-2xl font-semibold">{editingService ? 'Editar servicio' : 'Registrar servicio'}</h2></div><button type="button" onClick={() => setIsServiceFormOpen(false)} className="rounded-lg p-3 text-muted-foreground hover:bg-muted" aria-label="Cerrar"><X className="size-5" /></button></div>
             <form onSubmit={saveServiceRecord} className="flex flex-col gap-4">
               <div className="grid gap-3 sm:grid-cols-2"><label className="flex flex-col gap-2 text-sm font-medium">Cliente<select required value={serviceForm.clientId} onChange={(event) => setServiceForm({ ...serviceForm, clientId: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring"><option value="">Selecciona un cliente</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label><label className="flex flex-col gap-2 text-sm font-medium">Tipo de servicio<select required value={serviceForm.serviceTypeId} onChange={(event) => { if (event.target.value === '__create_type__') { setServiceTypeForm(''); setReturnToServiceForm(true); setTrazaError(''); setIsServiceTypeFormOpen(true); return } setServiceForm({ ...serviceForm, serviceTypeId: event.target.value }) }} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring"><option value="">Selecciona un tipo</option>{serviceTypes.filter((type) => type.active || type.id === serviceForm.serviceTypeId).map((type) => <option key={type.id} value={type.id}>{type.name}{type.active ? '' : ' (inactivo)'}</option>)}<option value="__create_type__">+ Crear tipo de servicio</option></select></label></div>
-              <label className="flex flex-col gap-2 text-sm font-medium">Fecha del servicio<input required type="date" value={serviceForm.date} onChange={(event) => setServiceForm({ ...serviceForm, date: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-2 text-sm font-medium">Fecha del servicio<input required type="date" value={serviceForm.date} onChange={(event) => setServiceForm({ ...serviceForm, date: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
+                <label className="flex flex-col gap-2 text-sm font-medium">
+                  Monto cobrado ({currency})
+                  <input inputMode="decimal" value={serviceForm.amount}
+                    onChange={(event) => setServiceForm({ ...serviceForm, amount: event.target.value })}
+                    placeholder="Opcional · 0,00"
+                    className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" />
+                </label>
+              </div>
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-muted/60 p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={serviceForm.registerIncome}
+                  onChange={(event) => setServiceForm({ ...serviceForm, registerIncome: event.target.checked })} />
+                <span className="font-medium">Registrar ingreso
+                  <span className="block text-xs font-normal text-muted-foreground">Si el monto es mayor que cero, se registra en Finanzas con la fecha del servicio.</span>
+                </span>
+              </label>
               <label className="flex flex-col gap-2 text-sm font-medium">Trabajo realizado<textarea required maxLength={5000} value={serviceForm.work} onChange={(event) => setServiceForm({ ...serviceForm, work: event.target.value })} placeholder="Describe el trabajo que realizaste" className="min-h-28 rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
               <label className="flex flex-col gap-2 text-sm font-medium">Recomendaciones<textarea maxLength={5000} value={serviceForm.recommendations} onChange={(event) => setServiceForm({ ...serviceForm, recommendations: event.target.value })} placeholder="Sugerencias o seguimiento recomendado (opcional)" className="min-h-24 rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
               {trazaError && <p role="alert" className="text-sm text-destructive">{trazaError}</p>}
@@ -1295,14 +1706,28 @@ export default function Page() {
       {isMaintenanceFormOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/35 p-0 sm:items-center sm:p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="maintenance-form-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-card p-6 shadow-2xl sm:max-w-lg sm:rounded-2xl">
-            <div className="mb-5 flex items-start justify-between"><div><p className="mb-1 font-mono text-xs uppercase tracking-wider text-primary">Seguimiento de Traza</p><h2 id="maintenance-form-title" className="font-serif text-2xl font-semibold">{editingMaintenance ? 'Reprogramar mantenimiento' : 'Programar mantenimiento'}</h2></div><button type="button" onClick={() => setIsMaintenanceFormOpen(false)} className="rounded-lg p-3 text-muted-foreground hover:bg-muted" aria-label="Cerrar"><X className="size-5" /></button></div>
+            <div className="mb-5 flex items-start justify-between"><div><p className="mb-1 font-mono text-xs uppercase tracking-wider text-primary">Seguimiento de Traza</p><h2 id="maintenance-form-title" className="font-serif text-2xl font-semibold">{editingMaintenance ? 'Editar mantenimiento' : 'Programar mantenimiento'}</h2></div><button type="button" onClick={() => setIsMaintenanceFormOpen(false)} className="rounded-lg p-3 text-muted-foreground hover:bg-muted" aria-label="Cerrar"><X className="size-5" /></button></div>
             <form onSubmit={saveMaintenanceReminder} className="flex flex-col gap-4">
-              <label className="flex flex-col gap-2 text-sm font-medium">Servicio relacionado<select required value={maintenanceForm.serviceRecordId} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, serviceRecordId: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring"><option value="">Selecciona un servicio</option>{serviceRecords.map((service) => <option key={service.id} value={service.id}>{clients.find((item) => item.id === service.client_id)?.name ?? 'Cliente'} · {new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeZone: 'UTC' }).format(new Date(`${service.service_date}T00:00:00Z`))} · {service.work_performed.slice(0, 60)}</option>)}</select></label>
+              <label className="flex flex-col gap-2 text-sm font-medium">Servicio relacionado<select required={editingMaintenance?.service_record_id !== null} value={maintenanceForm.serviceRecordId} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, serviceRecordId: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring"><option value="">{editingMaintenance?.service_record_id === null ? editingMaintenance.original_service_label + ' (servicio eliminado)' : 'Selecciona un servicio'}</option>{serviceRecords.map((service) => <option key={service.id} value={service.id}>{clients.find((item) => item.id === service.client_id)?.name ?? 'Cliente'} · {new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeZone: 'UTC' }).format(new Date(`${service.service_date}T00:00:00Z`))} · {service.work_performed.slice(0, 60)}</option>)}</select></label>
               <label className="flex flex-col gap-2 text-sm font-medium">Fecha prevista<input required type="date" value={maintenanceForm.dueDate} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, dueDate: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
               <label className="flex flex-col gap-2 text-sm font-medium">Trabajo planificado<textarea required maxLength={5000} value={maintenanceForm.plannedWork} onChange={(event) => setMaintenanceForm({ ...maintenanceForm, plannedWork: event.target.value })} placeholder="Ej. Revisar instalación y cambiar filtro" className="min-h-24 rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
+              <label className="flex flex-col gap-2 text-sm font-medium">
+                Monto del mantenimiento ({currency})
+                <input inputMode="decimal" value={maintenanceForm.amount}
+                  onChange={(event) => setMaintenanceForm({ ...maintenanceForm, amount: event.target.value })}
+                  placeholder="Opcional · 0,00"
+                  className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" />
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-muted/60 p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 accent-primary" checked={maintenanceForm.registerIncome}
+                  onChange={(event) => setMaintenanceForm({ ...maintenanceForm, registerIncome: event.target.checked })} />
+                <span className="font-medium">Registrar ingreso
+                  <span className="block text-xs font-normal text-muted-foreground">Si el monto es positivo, se registra en Finanzas al marcarlo realizado, con la fecha de realización.</span>
+                </span>
+              </label>
               {trazaError && <p role="alert" className="text-sm text-destructive">{trazaError}</p>}
               <p className="text-xs leading-5 text-muted-foreground">El estado se calcula con la fecha: vencido si ya pasó, hoy si coincide con la fecha actual y próximo si es futura.</p>
-              <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setIsMaintenanceFormOpen(false)} className="rounded-xl border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted">Cancelar</button><button type="submit" disabled={isSavingTraza} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">{isSavingTraza ? 'Guardando…' : editingMaintenance ? 'Guardar fecha' : 'Programar'}</button></div>
+              <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={() => setIsMaintenanceFormOpen(false)} className="rounded-xl border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted">Cancelar</button><button type="submit" disabled={isSavingTraza} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">{isSavingTraza ? 'Guardando…' : editingMaintenance ? 'Guardar cambios' : 'Programar'}</button></div>
             </form>
           </section>
         </div>
@@ -1371,6 +1796,8 @@ export default function Page() {
             </div>
 
             <form onSubmit={saveIncome} className="flex flex-col gap-4">
+              {editingIncome?.maintenanceId && <p className="text-sm text-muted-foreground">El monto también se actualizará en el mantenimiento. Cambiar la fecha del ingreso conserva la fecha de realización.</p>}
+              {editingIncome?.serviceId && <p className="text-sm text-muted-foreground">Los cambios de monto y fecha también se aplicarán al servicio vinculado.</p>}
               <label className="flex flex-col gap-2 text-sm font-medium">
                 Descripción
                 <input required value={incomeForm.description} onChange={(event) => setIncomeForm({ ...incomeForm, description: event.target.value })} placeholder="Ej. Pago de proyecto" className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" />
@@ -1448,8 +1875,8 @@ export default function Page() {
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Receipt /></div>
             <div className="min-w-0">
-              <p className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:text-xs sm:tracking-[0.24em]">{activeArea === 'traza' ? 'Gestión de servicios' : 'Control financiero'}</p>
-              <h1 className="font-serif text-xl font-semibold tracking-tight sm:text-2xl">{activeArea === 'traza' ? 'Traza' : 'CostoApp'}</h1>
+              <p className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:text-xs sm:tracking-[0.24em]">{activeArea === 'traza' ? 'Gestión de servicios' : activeArea === 'reportes' ? 'Análisis financiero' : 'Control financiero'}</p>
+              <h1 className="font-serif text-xl font-semibold tracking-tight sm:text-2xl">{activeArea === 'finanzas' ? 'CostoApp' : 'Traza'}</h1>
             </div>
           </div>
 
@@ -1472,6 +1899,9 @@ export default function Page() {
                 </button>
                 <button type="button" onClick={() => { setActiveArea('finanzas'); setIsNavMenuOpen(false) }} className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium transition hover:bg-muted ${activeArea === 'finanzas' ? 'text-primary' : 'text-foreground'}`}>
                   <CircleDollarSign className="size-4" /> Finanzas
+                </button>
+                <button type="button" onClick={() => { setActiveArea('reportes'); setIsNavMenuOpen(false) }} className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium transition hover:bg-muted ${activeArea === 'reportes' ? 'text-primary' : 'text-foreground'}`}>
+                  <BarChart3 className="size-4" /> Reportes
                 </button>
                 <div className="my-2 border-t border-border" />
                 <button
@@ -1522,42 +1952,101 @@ export default function Page() {
         </div>
       </header>
 
-      {activeArea === 'traza' ? (
-        <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
+      {activeArea === 'reportes' ? (
+        userId && <Reports key={userId} userId={userId} initialMonth={month || currentMonth()} money={money} />
+      ) : activeArea === 'traza' ? (
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
           {trazaNotice && <div role="status" className="mb-5 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-foreground">{trazaNotice}</div>}
           {trazaError && <div role="alert" className="mb-5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">{trazaError}</div>}
-          <div className="mb-4"><p className="mb-1 font-mono text-xs uppercase tracking-[0.18em] text-primary">Traza</p><h2 className="font-serif text-3xl font-semibold tracking-tight">Tu actividad</h2></div>
+          <section className="mb-8 flex flex-col justify-between gap-5 md:flex-row md:items-end">
+            <h2 className="font-serif text-4xl font-semibold tracking-tight sm:text-5xl">
+              {trazaScreen === 'servicios' ? 'Servicios' : trazaScreen === 'clientes' ? 'Clientes' : 'Mantenimientos'}
+            </h2>
+            {trazaScreen === 'servicios' ? (
+              <button type="button" onClick={() => openNewService(serviceClientFilter)} disabled={clients.length === 0} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"><Plus className="size-4" /> Nuevo servicio</button>
+            ) : trazaScreen === 'clientes' ? (
+              <button type="button" onClick={() => { setEditingClient(null); setClientForm({ name: '', phone: '', address: '', notes: '' }); setIsClientFormOpen(true) }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"><Plus className="size-4" /> Nuevo cliente</button>
+            ) : (
+              <button type="button" onClick={() => openNewMaintenanceReminder()} disabled={serviceRecords.length === 0} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"><Plus className="size-4" /> Programar mantenimiento</button>
+            )}
+          </section>
           <section className="mb-6 rounded-2xl border border-border bg-card p-2 shadow-sm sm:p-3">
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:grid-cols-3">
-              <button type="button" onClick={() => { setTrazaScreen('servicios'); setServiceClientFilter(''); setServiceTypeFilter(''); setServiceDateFrom(''); setServiceDateTo(''); setTrazaNotice(''); setTrazaError('') }} className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-medium transition sm:px-4 sm:text-sm ${trazaScreen === 'servicios' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}><Wrench className="size-4" />Servicios</button>
+              <button type="button" onClick={() => { setTrazaScreen('servicios'); setServiceFilters({ ...emptyFilters, query: serviceQuery }); setTrazaNotice(''); setTrazaError('') }} className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-medium transition sm:px-4 sm:text-sm ${trazaScreen === 'servicios' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}><Wrench className="size-4" />Servicios</button>
               <button type="button" onClick={() => { setTrazaScreen('clientes'); setTrazaNotice(''); setTrazaError('') }} className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-medium transition sm:px-4 sm:text-sm ${trazaScreen === 'clientes' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}><Users className="size-4" />Clientes</button>
               <button type="button" onClick={() => { setTrazaScreen('mantenimientos'); setMaintenanceFilter('pending'); setTrazaNotice(''); setTrazaError('') }} className={`col-span-2 flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-medium transition sm:col-span-1 sm:px-4 sm:text-sm ${trazaScreen === 'mantenimientos' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}><BellRing className="size-4" />Mantenimientos</button>
             </div>
           </section>
           {trazaScreen === 'clientes' ? <>
-            <section className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <div><p className="mb-2 font-mono text-xs uppercase tracking-[0.2em] text-primary">Traza · Directorio</p><h2 className="font-serif text-4xl font-semibold tracking-tight">Clientes</h2><p className="mt-2 text-sm text-muted-foreground">Información de contacto y notas de tus clientes.</p></div>
-              <button type="button" onClick={() => { setEditingClient(null); setClientForm({ name: '', phone: '', address: '', notes: '' }); setIsClientFormOpen(true) }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground"><Plus className="size-4" /> Nuevo cliente</button>
-            </section>
-            <label className="mb-5 flex items-center gap-2 rounded-xl border border-input bg-card px-3 py-2.5 text-muted-foreground"><Search className="size-4" /><input aria-label="Buscar clientes" value={clientQuery} onChange={(event) => setClientQuery(event.target.value)} placeholder="Buscar por nombre, teléfono o dirección" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none" /></label>
-            {trazaLoading ? <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Cargando clientes…</div> : clients.filter((client) => `${client.name} ${client.phone ?? ''} ${client.address ?? ''}`.toLocaleLowerCase('es').includes(clientQuery.toLocaleLowerCase('es'))).length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center"><div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Users className="size-6" /></div><h3 className="font-serif text-xl font-semibold">{clientQuery ? 'No encontramos clientes' : 'Aún no tienes clientes'}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{clientQuery ? 'Prueba con otro nombre o dato de contacto.' : 'Agrega tu primer cliente para tener sus datos a mano.'}</p>{!clientQuery && <button type="button" onClick={() => { setEditingClient(null); setClientForm({ name: '', phone: '', address: '', notes: '' }); setIsClientFormOpen(true) }} className="mt-5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Crear cliente</button>}</div> : <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{clients.filter((client) => `${client.name} ${client.phone ?? ''} ${client.address ?? ''}`.toLocaleLowerCase('es').includes(clientQuery.toLocaleLowerCase('es'))).map((client) => <article key={client.id} className="rounded-2xl border border-border bg-card p-5"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-serif text-xl font-semibold">{client.name}</h3>{client.phone && <p className="mt-2 text-sm text-muted-foreground">{client.phone}</p>}{client.address && <p className="mt-1 text-sm text-muted-foreground">{client.address}</p>}</div><div className="flex shrink-0 gap-1"><button type="button" aria-label={`Editar ${client.name}`} onClick={() => { setEditingClient(client); setClientForm({ name: client.name, phone: client.phone ?? '', address: client.address ?? '', notes: client.notes ?? '' }); setIsClientFormOpen(true) }} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button><button type="button" aria-label={`Eliminar ${client.name}`} onClick={() => void deleteClient(client)} className="rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="size-4" /></button></div></div>{client.notes && <p className="mt-4 border-t border-border pt-3 text-sm leading-5 text-muted-foreground">{client.notes}</p>}</article>)}</section>}
+            <label className="mb-5 flex items-center gap-2 rounded-xl border border-input bg-card px-3 py-2.5 text-muted-foreground"><Search className="size-4" /><input aria-label="Buscar clientes" value={clientQuery} onChange={(event) => { setClientQuery(event.target.value); setClientPage(1) }} placeholder="Buscar por nombre, teléfono o dirección" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none" /></label>
+            {trazaLoading ? <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Cargando clientes…</div> : directory.rows.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center"><div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Users className="size-6" /></div><h3 className="font-serif text-xl font-semibold">{clientQuery ? 'No encontramos clientes' : 'Aún no tienes clientes'}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{clientQuery ? 'Prueba con otro nombre o dato de contacto.' : 'Agrega tu primer cliente para tener sus datos a mano.'}</p>{!clientQuery && <button type="button" onClick={() => { setEditingClient(null); setClientForm({ name: '', phone: '', address: '', notes: '' }); setIsClientFormOpen(true) }} className="mt-5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Crear cliente</button>}</div> : (
+              <ClientDirectory data={directory} onPage={setClientPage} onDelete={deleteClient}
+                onEdit={(client) => {
+                  setEditingClient(client)
+                  setClientForm({ name: client.name, phone: client.phone ?? '', address: client.address ?? '', notes: client.notes ?? '' })
+                  setIsClientFormOpen(true)
+                }}
+              />
+            )}
           </> : trazaScreen === 'servicios' ? <>
-            <section className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="mb-2 font-mono text-xs uppercase tracking-[0.2em] text-primary">Traza · Historial</p><h2 className="font-serif text-4xl font-semibold tracking-tight">Servicios</h2><p className="mt-2 text-sm text-muted-foreground">Consulta y actualiza los trabajos registrados.</p></div><button type="button" onClick={() => openNewService(serviceClientFilter)} disabled={clients.length === 0} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"><Plus className="size-4" /> Nuevo servicio</button></section>
             {(clients.length === 0 || serviceTypes.filter((item) => item.active).length === 0) && <div className="mb-5 rounded-xl border border-accent/40 bg-accent/15 px-4 py-3 text-sm">{clients.length === 0 ? <>Primero agrega un cliente desde <button type="button" onClick={() => setTrazaScreen('clientes')} className="font-semibold text-primary underline">Clientes</button>.</> : 'Crea un tipo de servicio desde el selector al registrar un servicio.'}</div>}
-            <section className="mb-5 grid gap-3 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">Cliente<select value={serviceClientFilter} onChange={(event) => setServiceClientFilter(event.target.value)} className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground"><option value="">Todos</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label>
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">Tipo<select value={serviceTypeFilter} onChange={(event) => setServiceTypeFilter(event.target.value)} className="rounded-lg border border-input bg-background px-3 py-2.5 text-sm text-foreground"><option value="">Todos</option>{serviceTypes.map((type) => <option key={type.id} value={type.id}>{type.name}{type.active ? '' : ' (inactivo)'}</option>)}</select></label>
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">Desde<input type="date" value={serviceDateFrom} onChange={(event) => setServiceDateFrom(event.target.value)} className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground" /></label>
-              <label className="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">Hasta<input type="date" value={serviceDateTo} onChange={(event) => setServiceDateTo(event.target.value)} className="rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground" /></label>
-              <label className="flex items-center gap-2 rounded-lg border border-input px-3 py-2 text-muted-foreground sm:col-span-2 lg:col-span-3"><Search className="size-4 shrink-0" /><input value={serviceQuery} onChange={(event) => setServiceQuery(event.target.value)} placeholder="Buscar por cliente, tipo, trabajo o recomendación" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none" /></label>
-              <button type="button" onClick={() => { setServiceClientFilter(''); setServiceTypeFilter(''); setServiceDateFrom(''); setServiceDateTo(''); setServiceQuery('') }} className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">Limpiar filtros</button>
-            </section>
-            {trazaLoading ? <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Cargando servicios…</div> : visibleServiceRecords.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center"><div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Wrench className="size-6" /></div><h3 className="font-serif text-xl font-semibold">{serviceRecords.length === 0 ? 'Aún no registraste servicios' : 'No hay servicios para estos filtros'}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{serviceRecords.length === 0 ? 'Registra un trabajo para empezar el historial.' : 'Prueba cambiando el rango de fechas o los filtros.'}</p>{serviceRecords.length === 0 && clients.length > 0 && <button type="button" onClick={() => openNewService(serviceClientFilter)} className="mt-5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Registrar servicio</button>}</div> : <section className="grid gap-3 lg:grid-cols-2">{visibleServiceRecords.map((service) => <article key={service.id} className="rounded-2xl border border-border bg-card p-5 shadow-sm"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="mb-2 flex flex-wrap items-center gap-2"><span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{serviceTypes.find((item) => item.id === service.service_type_id)?.name ?? 'Tipo no disponible'}</span><span className="text-xs text-muted-foreground">{new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${service.service_date}T00:00:00Z`))}</span></div><h3 className="font-serif text-xl font-semibold">{clients.find((item) => item.id === service.client_id)?.name ?? 'Cliente no disponible'}</h3></div><button type="button" onClick={() => openEditService(service)} aria-label="Editar servicio" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="size-4" /></button></div><p className="mt-4 whitespace-pre-wrap text-sm leading-6">{service.work_performed}</p>{service.recommendations && <div className="mt-4 rounded-xl bg-muted/60 p-3"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recomendaciones</p><p className="whitespace-pre-wrap text-sm leading-5">{service.recommendations}</p></div>}<button type="button" onClick={() => { setServiceClientFilter(service.client_id); setServiceQuery(''); setServiceTypeFilter(''); setServiceDateFrom(''); setServiceDateTo('') }} className="mt-4 border-t border-border pt-3 text-left text-xs font-medium text-primary hover:underline">Ver historial de {clients.find((item) => item.id === service.client_id)?.name ?? 'este cliente'}</button><button type="button" onClick={() => openNewMaintenanceReminder(service.id)} className="mt-2 text-left text-xs font-medium text-primary hover:underline">Programar mantenimiento</button></article>)}</section>}
+            <TrazaFilterPanel key="services" filters={serviceFilters} onChange={setServiceFilters} clients={clients} types={serviceTypes} />
+            {trazaLoading ? <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Cargando servicios…</div> : visibleServiceRecords.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center"><div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Wrench className="size-6" /></div><h3 className="font-serif text-xl font-semibold">{serviceRecords.length === 0 ? 'Aún no registraste servicios' : 'No hay servicios para estos filtros'}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{serviceRecords.length === 0 ? 'Registra un trabajo para empezar el historial.' : 'Prueba cambiando el rango de fechas o los filtros.'}</p>{serviceRecords.length === 0 && clients.length > 0 && <button type="button" onClick={() => openNewService(serviceClientFilter)} className="mt-5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Registrar servicio</button>}</div> : <section className="grid gap-3 lg:grid-cols-2">{visibleServiceRecords.map((service) => <article key={service.id} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <TrazaCardHeader kind="servicio" date={service.service_date}
+              title={clients.find((item) => item.id === service.client_id)?.name ?? 'Cliente no disponible'}
+              typeName={serviceTypes.find((item) => item.id === service.service_type_id)?.name ?? 'Tipo no disponible'}
+              onEdit={() => openEditService(service)}
+              onDelete={() => {
+                setTrazaNotice('')
+                setTrazaError('')
+                setServiceToDelete(service)
+              }}
+            />
+            <p className="mt-4 whitespace-pre-wrap text-sm leading-6">{service.work_performed}</p>
+            {service.amount_charged != null && (
+              <p className="mt-3 text-sm text-muted-foreground">Monto cobrado <span className="font-semibold text-foreground">{money.format(service.amount_charged)}</span></p>
+            )}
+            {service.recommendations && <div className="mt-4 rounded-xl bg-muted/60 p-3"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recomendaciones</p><p className="whitespace-pre-wrap text-sm leading-5">{service.recommendations}</p></div>}<button type="button" onClick={() => { setServiceFilters({ ...emptyFilters, client: service.client_id }) }} className="mt-4 border-t border-border pt-3 text-left text-xs font-medium text-primary hover:underline">Ver historial de {clients.find((item) => item.id === service.client_id)?.name ?? 'este cliente'}</button><button type="button" onClick={() => openNewMaintenanceReminder(service.id)} className="mt-2 text-left text-xs font-medium text-primary hover:underline">Programar mantenimiento</button></article>)}</section>}
           </> : <>
-            <section className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="mb-2 font-mono text-xs uppercase tracking-[0.2em] text-primary">Traza · Agenda</p><h2 className="font-serif text-4xl font-semibold tracking-tight">Mantenimientos</h2><p className="mt-2 text-sm text-muted-foreground">Fechas pendientes y trabajos realizados.</p></div><button type="button" onClick={() => openNewMaintenanceReminder()} disabled={serviceRecords.length === 0} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"><Plus className="size-4" /> Programar mantenimiento</button></section>
             {serviceRecords.length === 0 && <div className="mb-5 rounded-xl border border-accent/40 bg-accent/15 px-4 py-3 text-sm">Primero registra un servicio para poder asociar un mantenimiento.</div>}
             <div className="mb-5 flex flex-wrap gap-2 rounded-2xl border border-border bg-card p-2">{([{ value: 'pending', label: 'Pendientes' }, { value: 'completed', label: 'Realizados' }, { value: 'all', label: 'Todos' }] as const).map((item) => <button key={item.value} type="button" onClick={() => setMaintenanceFilter(item.value)} className={`rounded-xl px-4 py-2 text-sm font-medium ${maintenanceFilter === item.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{item.label}{item.value === 'pending' ? ` (${pendingReminders.length})` : ''}</button>)}</div>
-            {trazaLoading ? <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Cargando mantenimientos…</div> : visibleReminders.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center"><div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><BellRing className="size-6" /></div><h3 className="font-serif text-xl font-semibold">{maintenanceFilter === 'completed' ? 'Todavía no hay mantenimientos realizados' : maintenanceFilter === 'pending' ? 'No hay mantenimientos pendientes' : 'Todavía no hay mantenimientos'}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{maintenanceFilter === 'pending' ? 'Programa un mantenimiento desde un servicio para seguir su fecha.' : 'Los mantenimientos aparecerán aquí cuando los registres.'}</p></div> : <section className="grid gap-3 lg:grid-cols-2">{visibleReminders.map((reminder) => { const service = serviceRecords.find((item) => item.id === reminder.service_record_id); const client = clients.find((item) => item.id === service?.client_id); const overdue = reminder.status === 'pending' && reminder.due_date < todayValue; const dueToday = reminder.status === 'pending' && reminder.due_date === todayValue; const label = reminder.status === 'completed' ? 'Realizado' : reminder.status === 'cancelled' ? 'Cancelado' : overdue ? 'Vencido' : dueToday ? 'Hoy' : 'Próximo'; const statusStyle = reminder.status === 'completed' ? 'bg-primary/10 text-primary' : overdue ? 'bg-destructive/10 text-destructive' : dueToday ? 'bg-accent/30 text-foreground' : 'bg-primary/10 text-primary'; return <article key={reminder.id} className="rounded-2xl border border-border bg-card p-5 shadow-sm"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle}`}>{label}</span><h3 className="mt-3 font-serif text-xl font-semibold">{reminder.planned_work}</h3><p className="mt-1 text-sm text-muted-foreground">{client?.name ?? 'Cliente'} · {serviceTypes.find((item) => item.id === service?.service_type_id)?.name ?? 'Servicio'}</p></div><span className="shrink-0 text-right text-sm font-medium">{new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${reminder.due_date}T00:00:00Z`))}</span></div><div className="mt-5 flex flex-wrap gap-2 border-t border-border pt-4">{reminder.status === 'pending' && <><button type="button" onClick={() => openEditMaintenance(reminder)} className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted"><Pencil className="mr-1.5 inline size-3.5" />Reprogramar</button><button type="button" onClick={() => void completeMaintenance(reminder)} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground"><Check className="mr-1.5 inline size-4" />Marcar realizado</button></>}</div></article> })}</section>}
+            <TrazaFilterPanel key="maintenance" maintenance filters={maintenanceFilters} onChange={setMaintenanceFilters} clients={clients} types={serviceTypes} />
+            {trazaLoading ? <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Cargando mantenimientos…</div> : visibleReminders.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center"><div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><BellRing className="size-6" /></div><h3 className="font-serif text-xl font-semibold">{hasMaintenanceFilters ? 'No hay mantenimientos para estos filtros' : maintenanceFilter === 'completed' ? 'Todavía no hay mantenimientos realizados' : maintenanceFilter === 'pending' ? 'No hay mantenimientos pendientes' : 'Todavía no hay mantenimientos'}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{hasMaintenanceFilters ? 'Prueba cambiando el estado o limpiando los filtros.' : maintenanceFilter === 'pending' ? 'Programa un mantenimiento desde un servicio para seguir su fecha.' : 'Los mantenimientos aparecerán aquí cuando los registres.'}</p></div> : <section className="grid gap-3 lg:grid-cols-2">{visibleReminders.map((reminder) => {
+              const service = servicesById.get(reminder.service_record_id ?? '')
+              const client = clients.find((item) => item.id === service?.client_id)
+              const type = serviceTypes.find((item) => item.id === service?.service_type_id)
+              const overdue = reminder.status === 'pending' && reminder.due_date < todayValue
+              const dueToday = reminder.status === 'pending' && reminder.due_date === todayValue
+              const label = reminder.status === 'completed' ? 'Realizado' : reminder.status === 'cancelled' ? 'Cancelado' : overdue ? 'Vencido' : dueToday ? 'Hoy' : 'Próximo'
+              const statusStyle = overdue ? 'bg-destructive/10 text-destructive' : dueToday ? 'bg-accent/30 text-foreground' : 'bg-primary/10 text-primary'
+              return (
+                <article key={reminder.id} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+                  <TrazaCardHeader kind="mantenimiento" date={reminder.due_date}
+                    title={client?.name ?? reminder.original_service_label ?? 'Cliente no disponible'}
+                    typeName={reminder.service_record_id === null ? 'Servicio eliminado' : type?.name ?? 'Tipo no disponible'}
+                    onEdit={() => openEditMaintenance(reminder)}
+                    onDelete={() => void deleteMaintenance(reminder)}
+                    disabled={isSavingTraza}
+                  />
+                  <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6">{reminder.planned_work}</p>
+                  {reminder.amount_charged != null && (
+                    <p className="mt-3 text-sm text-muted-foreground">
+                      {maintenanceIncome(reminder) ? 'Ingreso registrado' : 'Monto'} <span className="font-semibold text-foreground">{money.format(reminder.amount_charged)}</span>
+                      {reminder.status === 'pending' && reminder.register_income && reminder.amount_charged > 0 && ' · Se registrará al realizarlo'}
+                    </p>
+                  )}
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusStyle}`}>{label}</span>
+                    {reminder.status === 'pending' && (
+                      <button type="button" disabled={isSavingTraza} onClick={() => void completeMaintenance(reminder)}
+                        className="inline-flex items-center gap-1.5 py-2 text-xs font-medium text-primary hover:underline disabled:opacity-60">
+                        <Check className="size-4" />Marcar realizado
+                      </button>
+                    )}
+                  </div>
+                </article>
+              )
+            })}</section>}
           </>}
         </div>
       ) : (
@@ -1857,6 +2346,8 @@ export default function Page() {
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                               <span className="rounded-full border border-border px-2 py-0.5">{income.category}</span>
                               <span>{dateFormat.format(new Date(`${income.date}T00:00:00`))}</span>
+                              {income.maintenanceId && <span className="inline-flex items-center gap-1 text-primary"><BellRing className="size-3" />Mantenimiento</span>}
+                              {income.serviceId && <span className="inline-flex items-center gap-1 text-primary"><Wrench className="size-3" />Servicio</span>}
                               {income.source && <span>{income.source}</span>}
                             </div>
                           </div>
