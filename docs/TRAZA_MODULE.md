@@ -120,7 +120,7 @@ Fuera de alcance:
 ## Integración financiera
 
 «Registrar ingreso» se activa al crear un servicio. Con monto positivo
-genera un ingreso de categoría Servicios, con el cliente como fuente,
+genera un ingreso cuya categoría es el tipo de servicio, con el cliente como fuente,
 el trabajo como descripción y la fecha del servicio. No hay carga retroactiva.
 Monto y fecha se sincronizan en ambos sentidos. Cambiar el cliente o el
 trabajo actualiza la fuente o descripción correspondiente. Las ediciones
@@ -203,3 +203,12 @@ Si se desmarcan ambas, la descarga queda deshabilitada.
 El filtro Personal y Profesional se aplica a los movimientos seleccionados.
 Ambas hojas incluyen la columna Tipo. Los ingresos se clasifican según su
 vínculo con Traza y los gastos conservan el tipo registrado.
+
+## Recordatorio manual por WhatsApp
+
+En mantenimientos pendientes con cliente vinculado, WhatsApp abre un borrador
+con nombre, fecha y hasta 300 caracteres del trabajo previsto. Si venció,
+propone reprogramar. El usuario revisa y envía el mensaje en WhatsApp.
+Los teléfonos locales se interpretan como móviles argentinos con código
+de área. Para otros países usar el formato internacional con + o 00.
+Si falta el número o el formato no es válido, se ofrece editar el cliente.

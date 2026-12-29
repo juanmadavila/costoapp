@@ -140,3 +140,8 @@ del selector, como en Finanzas. Se omiten subtítulos y encabezados repetidos.
 Las tarjetas de Servicios y Mantenimientos comparten cabecera con tipo,
 fecha, cliente e iconos de edición y eliminación. La agenda muestra
 el estado y la acción de completar en el pie.
+
+En Servicios, las acciones del pie se apilan en móvil y se separan
+en escritorio, con salto de línea si el nombre del cliente es largo.
+
+En Mantenimientos, «Marcar realizado» y WhatsApp se agrupan a la derecha del pie de la tarjeta.

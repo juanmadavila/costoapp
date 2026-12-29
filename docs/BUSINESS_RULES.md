@@ -115,7 +115,7 @@ Los totales se calculan sobre ingresos, sin sumar el servicio por separado.
 ## Ingresos de mantenimientos
 
 Cada mantenimiento realizado con «Registrar ingreso» activo e importe positivo
-genera un ingreso independiente en la categoría Mantenimientos. Se toma la fecha
+genera un ingreso independiente con el tipo de servicio como categoría. Se toma la fecha
 de realización en Argentina. La fecha prevista no genera movimientos.
 Editar el monto lo sincroniza en ambos sentidos. Editar la fecha contable
 desde Finanzas conserva la fecha real del trabajo. Borrar el ingreso desde
@@ -126,3 +126,9 @@ Finanzas desactiva la casilla y conserva el mantenimiento y el monto.
 Los ingresos vinculados a un servicio o mantenimiento son profesionales.
 El resto son personales, independientemente de su categoría. La clasificación
 se calcula al exportar y no modifica los registros de Finanzas.
+
+## Categorías de ingresos de Traza
+
+Al crear el ingreso se guarda el nombre del tipo de servicio como categoría.
+El origen Servicio o Mantenimiento se muestra aparte con su icono.
+Se conservan las categorías históricas y las ediciones manuales.

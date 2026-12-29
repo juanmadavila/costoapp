@@ -131,3 +131,9 @@ anteriores de Traza. Agrega `amount_charged` y `register_income` a
 `maintenance_reminders` e `incomes.maintenance_reminder_id` único con FK por
 usuario. Un ingreso puede pertenecer a un servicio o a un mantenimiento.
 Las funciones de eliminación validan el estado y el importe confirmado.
+
+La migración `202612290005_income_service_category.sql` requiere la 004.
+El disparador previo a la inserción de ingresos vinculados consulta el tipo
+del servicio bajo RLS. Si el mantenimiento conserva solo la etiqueta original,
+recupera el tipo cuando el separador es inequívoco. Si no puede determinarlo,
+conserva la categoría genérica. No modifica filas anteriores.

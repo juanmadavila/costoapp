@@ -185,3 +185,24 @@ No marcar tareas como completadas sin verificar.
 
 - Filtro compartido en `components/reports.tsx`, consulta en `lib/report-data.ts` y columna Tipo en `lib/report-excel.ts`. Actualizados TRAZA_MODULE y BUSINESS_RULES.
 - TypeScript y build correctos. Chrome con datos simulados verificó las selecciones y se validó la columna Tipo en cinco archivos Excel. Pendiente verificación con datos reales.
+
+### Categorías por tipo de servicio
+
+- Migración `202612290005_income_service_category.sql` y esquema consolidado. En `app/page.tsx` el selector reconoce los nombres exactos. Actualizados BUSINESS_RULES, TRAZA_MODULE y DATA_MODEL.
+- TypeScript, build, pruebas de inserción y edición en PGlite y verificación de iconos en Chrome con datos ficticios correctos. Pendiente aplicar la migración en Supabase.
+
+### Recordatorio de mantenimiento por WhatsApp
+
+- Acción manual en `app/page.tsx`, normalización y borrador en `lib/maintenance-whatsapp.ts`. Documentado en TRAZA_MODULE.
+- TypeScript, build y pruebas de números correctos. Chrome con datos ficticios a 375 px verificó enlaces, mensaje por vencimiento y edición sin teléfono. No se enviaron mensajes. Pendiente apertura con un teléfono real.
+
+### Acciones de las tarjetas de Servicios
+
+- Separación del historial y la programación en `app/page.tsx`. Actualizado UI_UX_GUIDELINES.
+- TypeScript y build correctos. Separación verificada en Chrome a 1440, 1024 y 375 px.
+
+### Alineación de WhatsApp
+
+- Ajustado el pie de Mantenimientos en `app/page.tsx` y actualizado UI_UX_GUIDELINES. TypeScript y build correctos. Verificado en Chrome a 320, 375, 1024 y 1440 px.
+
+- «Marcar realizado» y WhatsApp se alinean juntos a la derecha en `app/page.tsx`. Verificados ambos botones en los cuatro anchos, TypeScript y build.

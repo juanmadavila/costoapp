@@ -16,6 +16,7 @@ import {
   LogOut,
   LockKeyhole,
   Menu,
+  MessageCircle,
   Moon,
   Pencil,
   Plus,
@@ -32,6 +33,7 @@ import {
   ArrowRight,
   X,
 } from 'lucide-react'
+import { maintenanceWhatsAppUrl } from '@/lib/maintenance-whatsapp'
 import { supabase } from '@/lib/supabase'
 
 type ExpenseType = 'Profesional' | 'Personal'
@@ -602,6 +604,14 @@ export default function Page() {
     return () => { current = false }
   }, [userId])
 
+  function openEditClient(client: Client) {
+    setEditingClient(client)
+    setClientForm({ name: client.name, phone: client.phone ?? '', address: client.address ?? '', notes: client.notes ?? '' })
+    setTrazaError('')
+    setTrazaNotice('')
+    setIsClientFormOpen(true)
+  }
+
   async function saveClient(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!userId || isSavingTraza) return
@@ -1141,17 +1151,13 @@ export default function Page() {
           })),
         )
 
+        // El selector filtra por el nombre exacto guardado en cada ingreso.
         setIncomeCategories((current) => {
-          const next = [...current]
-
+          const categories = new Set(current)
           for (const income of incomesResult.data ?? []) {
-            const category = income.category.trim()
-            if (category && !next.some((item) => item.toLowerCase() === category.toLowerCase())) {
-              next.push(category)
-            }
+            if (income.category.trim()) categories.add(income.category)
           }
-
-          return next
+          return [...categories]
         })
 
         setMonthlyBudgets(
@@ -1611,7 +1617,7 @@ export default function Page() {
             <div className="mb-5 flex items-start justify-between"><div><p className="mb-1 font-mono text-xs uppercase tracking-wider text-primary">Directorio de Traza</p><h2 id="client-form-title" className="font-serif text-2xl font-semibold">{editingClient ? 'Editar cliente' : 'Nuevo cliente'}</h2></div><button type="button" onClick={() => setIsClientFormOpen(false)} className="rounded-lg p-3 text-muted-foreground hover:bg-muted" aria-label="Cerrar"><X className="size-5" /></button></div>
             <form onSubmit={saveClient} className="flex flex-col gap-4">
               <label className="flex flex-col gap-2 text-sm font-medium">Nombre <input autoFocus required maxLength={160} value={clientForm.name} onChange={(event) => setClientForm({ ...clientForm, name: event.target.value })} placeholder="Nombre o razón social" className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
-              <label className="flex flex-col gap-2 text-sm font-medium">Teléfono <input type="tel" maxLength={80} value={clientForm.phone} onChange={(event) => setClientForm({ ...clientForm, phone: event.target.value })} placeholder="Número de contacto" className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
+              <label className="flex flex-col gap-2 text-sm font-medium">Teléfono <input type="tel" maxLength={80} value={clientForm.phone} onChange={(event) => setClientForm({ ...clientForm, phone: event.target.value })} placeholder="Ej. +54 9 11 1234 5678" className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
               <label className="flex flex-col gap-2 text-sm font-medium">Dirección <input maxLength={240} value={clientForm.address} onChange={(event) => setClientForm({ ...clientForm, address: event.target.value })} placeholder="Dirección del cliente" className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
               <label className="flex flex-col gap-2 text-sm font-medium">Notas <textarea maxLength={2000} value={clientForm.notes} onChange={(event) => setClientForm({ ...clientForm, notes: event.target.value })} placeholder="Información útil para próximos trabajos" className="min-h-24 rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
               {trazaError && <p role="alert" className="text-sm text-destructive">{trazaError}</p>}
@@ -1981,11 +1987,7 @@ export default function Page() {
             <label className="mb-5 flex items-center gap-2 rounded-xl border border-input bg-card px-3 py-2.5 text-muted-foreground"><Search className="size-4" /><input aria-label="Buscar clientes" value={clientQuery} onChange={(event) => { setClientQuery(event.target.value); setClientPage(1) }} placeholder="Buscar por nombre, teléfono o dirección" className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none" /></label>
             {trazaLoading ? <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Cargando clientes…</div> : directory.rows.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center"><div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Users className="size-6" /></div><h3 className="font-serif text-xl font-semibold">{clientQuery ? 'No encontramos clientes' : 'Aún no tienes clientes'}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{clientQuery ? 'Prueba con otro nombre o dato de contacto.' : 'Agrega tu primer cliente para tener sus datos a mano.'}</p>{!clientQuery && <button type="button" onClick={() => { setEditingClient(null); setClientForm({ name: '', phone: '', address: '', notes: '' }); setIsClientFormOpen(true) }} className="mt-5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Crear cliente</button>}</div> : (
               <ClientDirectory data={directory} onPage={setClientPage} onDelete={deleteClient}
-                onEdit={(client) => {
-                  setEditingClient(client)
-                  setClientForm({ name: client.name, phone: client.phone ?? '', address: client.address ?? '', notes: client.notes ?? '' })
-                  setIsClientFormOpen(true)
-                }}
+                onEdit={openEditClient}
               />
             )}
           </> : trazaScreen === 'servicios' ? <>
@@ -2006,7 +2008,18 @@ export default function Page() {
             {service.amount_charged != null && (
               <p className="mt-3 text-sm text-muted-foreground">Monto cobrado <span className="font-semibold text-foreground">{money.format(service.amount_charged)}</span></p>
             )}
-            {service.recommendations && <div className="mt-4 rounded-xl bg-muted/60 p-3"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recomendaciones</p><p className="whitespace-pre-wrap text-sm leading-5">{service.recommendations}</p></div>}<button type="button" onClick={() => { setServiceFilters({ ...emptyFilters, client: service.client_id }) }} className="mt-4 border-t border-border pt-3 text-left text-xs font-medium text-primary hover:underline">Ver historial de {clients.find((item) => item.id === service.client_id)?.name ?? 'este cliente'}</button><button type="button" onClick={() => openNewMaintenanceReminder(service.id)} className="mt-2 text-left text-xs font-medium text-primary hover:underline">Programar mantenimiento</button></article>)}</section>}
+            {service.recommendations && <div className="mt-4 rounded-xl bg-muted/60 p-3"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recomendaciones</p><p className="whitespace-pre-wrap text-sm leading-5">{service.recommendations}</p></div>}
+            <div className="mt-4 flex flex-col items-start gap-y-1 border-t border-border pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-6">
+              <button type="button" onClick={() => setServiceFilters({ ...emptyFilters, client: service.client_id })}
+                className="max-w-full break-words py-2 text-left text-xs font-medium text-primary hover:underline">
+                Ver historial de {clients.find((item) => item.id === service.client_id)?.name ?? 'este cliente'}
+              </button>
+              <button type="button" onClick={() => openNewMaintenanceReminder(service.id)}
+                className="py-2 text-left text-xs font-medium text-primary hover:underline">
+                Programar mantenimiento
+              </button>
+            </div>
+            </article>)}</section>}
           </> : <>
             {serviceRecords.length === 0 && <div className="mb-5 rounded-xl border border-accent/40 bg-accent/15 px-4 py-3 text-sm">Primero registra un servicio para poder asociar un mantenimiento.</div>}
             <div className="mb-5 flex flex-wrap gap-2 rounded-2xl border border-border bg-card p-2">{([{ value: 'pending', label: 'Pendientes' }, { value: 'completed', label: 'Realizados' }, { value: 'all', label: 'Todos' }] as const).map((item) => <button key={item.value} type="button" onClick={() => setMaintenanceFilter(item.value)} className={`rounded-xl px-4 py-2 text-sm font-medium ${maintenanceFilter === item.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{item.label}{item.value === 'pending' ? ` (${pendingReminders.length})` : ''}</button>)}</div>
@@ -2016,6 +2029,9 @@ export default function Page() {
               const client = clients.find((item) => item.id === service?.client_id)
               const type = serviceTypes.find((item) => item.id === service?.service_type_id)
               const overdue = reminder.status === 'pending' && reminder.due_date < todayValue
+              const whatsappUrl = client && reminder.status === 'pending'
+                ? maintenanceWhatsAppUrl(client, reminder, overdue)
+                : null
               const dueToday = reminder.status === 'pending' && reminder.due_date === todayValue
               const label = reminder.status === 'completed' ? 'Realizado' : reminder.status === 'cancelled' ? 'Cancelado' : overdue ? 'Vencido' : dueToday ? 'Hoy' : 'Próximo'
               const statusStyle = overdue ? 'bg-destructive/10 text-destructive' : dueToday ? 'bg-accent/30 text-foreground' : 'bg-primary/10 text-primary'
@@ -2038,10 +2054,26 @@ export default function Page() {
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                     <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusStyle}`}>{label}</span>
                     {reminder.status === 'pending' && (
-                      <button type="button" disabled={isSavingTraza} onClick={() => void completeMaintenance(reminder)}
-                        className="inline-flex items-center gap-1.5 py-2 text-xs font-medium text-primary hover:underline disabled:opacity-60">
-                        <Check className="size-4" />Marcar realizado
-                      </button>
+                      <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-3">
+                        <button type="button" disabled={isSavingTraza} onClick={() => void completeMaintenance(reminder)}
+                          className="inline-flex items-center gap-1.5 py-2 text-xs font-medium text-primary hover:underline disabled:opacity-60">
+                          <Check className="size-4" />Marcar realizado
+                        </button>
+                        {client && (
+                          whatsappUrl ? (
+                            <a href={whatsappUrl} target="_blank" rel="noopener noreferrer"
+                              aria-label={`Recordar mantenimiento por WhatsApp a ${client.name}`}
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary/10 px-3 text-xs font-semibold text-primary hover:bg-primary/20">
+                              <MessageCircle className="size-4" />WhatsApp
+                            </a>
+                          ) : (
+                            <button type="button" onClick={() => openEditClient(client)}
+                              className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+                              <MessageCircle className="size-4" />{client.phone ? 'Revisar teléfono' : 'Agregar teléfono'}
+                            </button>
+                          )
+                        )}
+                      </div>
                     )}
                   </div>
                 </article>
