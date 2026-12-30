@@ -145,3 +145,7 @@ En Servicios, las acciones del pie se apilan en móvil y se separan
 en escritorio, con salto de línea si el nombre del cliente es largo.
 
 En Mantenimientos, «Marcar realizado» y WhatsApp se agrupan a la derecha del pie de la tarjeta.
+
+Configuración está en el menú junto a Traza, Finanzas y Reportes. Incluye solo
+apariencia clara u oscura, moneda y gestión de categorías por grupo. Mostrar
+las inactivas con texto y pedir confirmación al renombrar o desactivar.

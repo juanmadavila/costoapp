@@ -216,7 +216,7 @@ Si falta el número o el formato no es válido, se ofrece editar el cliente.
 ## Lista común de categorías
 
 Los formularios de ingresos y servicios comparten las categorías predeterminadas,
-las personalizadas del dispositivo, las recuperadas de los ingresos y los tipos
+las personalizadas de la cuenta, las recuperadas de los ingresos y los tipos
 activos de Traza. Se ordenan por nombre y se omiten duplicados por mayúsculas
 o espacios exteriores. Si existe un tipo, se usa su nombre.
 Al guardar un servicio con una categoría sin tipo, primero se crea el tipo en

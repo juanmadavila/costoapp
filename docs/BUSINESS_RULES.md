@@ -78,8 +78,8 @@ No cambiar estas fórmulas sin autorización.
 ## Persistencia
 
 - Los datos financieros se guardan en Supabase.
-- Las preferencias y categorías personalizadas
-  actualmente utilizan localStorage.
+- El tema, la moneda y las categorías se guardan en Supabase por usuario.
+  Se conservan las copias locales anteriores para importar desde cada dispositivo.
 - Mantener la separación por usuario.
 - No reemplazar persistencia sin una migración
   expresamente aprobada.
@@ -132,3 +132,15 @@ se calcula al exportar y no modifica los registros de Finanzas.
 Al crear el ingreso se guarda el nombre del tipo de servicio como categoría.
 El origen Servicio o Mantenimiento se muestra aparte con su icono.
 Se conservan las categorías históricas y las ediciones manuales.
+
+## Gestión de categorías
+
+Configuración distingue ingresos y servicios, gastos personales y gastos profesionales.
+Renombrar exige confirmación y actualiza los movimientos de ese grupo que coincidan
+por nombre, ignorando mayúsculas y espacios exteriores. Los tipos de servicio
+vinculados conservan su identificador. No se modifican importes, fechas ni cuotas.
+Desactivar oculta la opción en registros nuevos. Mantiene su historial y permite
+conservar la categoría al editar un movimiento anterior. No se eliminan categorías.
+
+Reactivar vuelve a habilitar la categoría para nuevas altas y, en Ingresos,
+su tipo de servicio asociado, sin modificar movimientos históricos.

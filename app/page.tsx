@@ -22,6 +22,7 @@ import {
   Plus,
   Receipt,
   Search,
+  Settings as SettingsIcon,
   Sun,
   Tag,
   Trash2,
@@ -34,6 +35,7 @@ import {
   X,
 } from 'lucide-react'
 import { maintenanceWhatsAppUrl } from '@/lib/maintenance-whatsapp'
+import type { Category, Preferences, Scope } from '@/components/settings'
 import { supabase } from '@/lib/supabase'
 
 type ExpenseType = 'Profesional' | 'Personal'
@@ -42,7 +44,9 @@ const Reports = dynamic(() => import('@/components/reports'), {
   loading: () => <p role="status" className="p-6 text-center">Cargando reportes…</p>,
 })
 
-type AppArea = 'finanzas' | 'traza' | 'reportes'
+const Settings = dynamic(() => import('@/components/settings'))
+
+type AppArea = 'configuracion' | 'finanzas' | 'traza' | 'reportes'
 type TrazaScreen = 'clientes' | 'servicios' | 'mantenimientos'
 type Currency = 'EUR' | 'ARS'
 
@@ -102,14 +106,15 @@ const categoryKey = (name: string) => name.trim().toLocaleLowerCase('es')
 
 function sharedCategories(categories: string[], types: ServiceType[]) {
   const options = new Map<string, { name: string; type?: ServiceType }>()
-  for (const name of [...defaultIncomeCategories, ...categories]) {
+  for (const name of categories) {
     if (typeof name !== 'string' || !name.trim()) continue
     const key = categoryKey(name)
     if (!options.has(key)) options.set(key, { name: name.trim() })
   }
   for (const type of types) {
     const key = categoryKey(type.name)
-    if (type.active || options.has(key)) options.set(key, { name: type.name, type })
+    if (type.active) options.set(key, { name: type.name, type })
+    else options.delete(key)
   }
   return [...options.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'))
 }
@@ -174,6 +179,28 @@ function setLastSeenTimestamp() {
   if (typeof window === 'undefined') return
 
   window.localStorage.setItem(LAST_SEEN_STORAGE_KEY, String(Date.now()))
+}
+
+function legacySettings(userId: string) {
+  function read(key: string) {
+    try { return window.localStorage.getItem(key) } catch { return null }
+  }
+  function list(key: string, scope?: ExpenseType): string[] {
+    try {
+      const saved = JSON.parse(read(key) ?? 'null')
+      const items = scope ? saved?.[scope] : saved
+      return Array.isArray(items) ? items.filter(item => typeof item === 'string' && item.trim()) : []
+    } catch { return [] }
+  }
+  const currency: Currency = read(currencyStorageKey(userId)) === 'EUR' ? 'EUR' : 'ARS'
+  return {
+    local_currency: currency, local_dark: false,
+    local_categories: {
+      Ingresos: [...defaultIncomeCategories, ...list(incomeCategoriesStorageKey(userId))],
+      Personal: [...expenseCategories.Personal, ...list(expenseCategoriesStorageKey(userId), 'Personal')],
+      Profesional: [...expenseCategories.Profesional, ...list(expenseCategoriesStorageKey(userId), 'Profesional')],
+    },
+  }
 }
 
 function LoginView({ onLogin, onResetPassword, isDark, onToggleTheme, notice }: { onLogin: (email: string, password: string) => Promise<void>; onResetPassword: (email: string) => Promise<void>; isDark: boolean; onToggleTheme: () => void; notice?: string }) {
@@ -502,6 +529,7 @@ function TrazaFilterPanel({ filters, onChange, clients, types, maintenance = fal
 export default function Page() {
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [incomes, setIncomes] = useState<Income[]>([])
+  const [trazaRevision, setTrazaRevision] = useState(0)
   const [financeRevision, setFinanceRevision] = useState(0)
   const [activeModule, setActiveModule] = useState<ModuleType>('gastos')
   const [activeArea, setActiveArea] = useState<AppArea>('finanzas')
@@ -559,19 +587,30 @@ export default function Page() {
   const [budgetForm, setBudgetForm] = useState('')
   const [incomeGoalEditor, setIncomeGoalEditor] = useState(false)
   const [incomeGoalForm, setIncomeGoalForm] = useState('')
-  const [expenseCategoryOptions, setExpenseCategoryOptions] = useState<Record<ExpenseType, string[]>>(expenseCategories)
-  const [categoryStorageUserId, setCategoryStorageUserId] = useState<string | null>(null)
   const [isAddingExpenseCategory, setIsAddingExpenseCategory] = useState(false)
   const [newExpenseCategory, setNewExpenseCategory] = useState('')
   const [deleteExpenseTarget, setDeleteExpenseTarget] = useState<Expense | null>(null)
   const [isInstallmentPurchase, setIsInstallmentPurchase] = useState(false)
   const [installmentCount, setInstallmentCount] = useState('3')
   const [form, setForm] = useState({ description: '', amount: '', date: today(), category: expenseCategories.Profesional[0], type: 'Profesional' as ExpenseType, project: '', notes: '' })
-  const [incomeCategories, setIncomeCategories] = useState<string[]>(() => {
-    return defaultIncomeCategories
-  })
-  const categoryOptions = useMemo(() => sharedCategories(incomeCategories, serviceTypes), [incomeCategories, serviceTypes])
-  const [incomeCategoryStorageUserId, setIncomeCategoryStorageUserId] = useState<string | null>(null)
+  const [catalog, setCatalog] = useState<Category[]>([])
+  const [settingsRevision, setSettingsRevision] = useState(0)
+  const [settingsError, setSettingsError] = useState('')
+  const [settingsLoading, setSettingsLoading] = useState(true)
+  const categoryOptions = useMemo(() => sharedCategories(
+    catalog.filter(c => c.scope === 'Ingresos' && c.active).map(c => c.name), serviceTypes
+  ), [catalog, serviceTypes])
+  const expenseCategoryOptions = useMemo(() => {
+    function options(scope: ExpenseType) {
+      const names = catalog.filter(c => c.active && c.scope === scope).map(c => c.name)
+      return [...expenseCategories[scope].filter(name => names.includes(name)),
+        ...names.filter(name => !expenseCategories[scope].includes(name))]
+    }
+    return { Personal: options('Personal'), Profesional: options('Profesional') }
+  }, [catalog])
+  const incomeCategories = useMemo(() => Array.from(new Set([
+    ...categoryOptions.map(item => item.name), ...incomes.map(item => item.category),
+  ])), [categoryOptions, incomes])
   const [isAddingIncomeCategory, setIsAddingIncomeCategory] = useState(false)
   const [newIncomeCategory, setNewIncomeCategory] = useState('')
   const [incomeForm, setIncomeForm] = useState({ description: '', amount: '', date: today(), category: defaultIncomeCategories[0], source: '', notes: '' })
@@ -620,7 +659,7 @@ export default function Page() {
     })
 
     return () => { current = false }
-  }, [userId])
+  }, [userId, trazaRevision])
 
   function openEditClient(client: Client) {
     setEditingClient(client)
@@ -680,12 +719,21 @@ export default function Page() {
 
   async function createServiceType(name: string) {
     if (!userId) return null
+    if (['todas', '__new__', '__create_type__'].includes(categoryKey(name))) {
+      setTrazaError('Elegí otro nombre para el tipo de servicio.')
+      return null
+    }
+    if (catalog.some(c => c.scope === 'Ingresos' && !c.active && categoryKey(c.name) === categoryKey(name))) {
+      setTrazaError('Esta categoría está desactivada. Elegí otro nombre.')
+      return null
+    }
     const result = await supabase.from('service_types').insert({ name, user_id: userId }).select('id, name, active').single()
     if (result.error) {
       setTrazaError(result.error.code === '23505' ? 'Ya existe un tipo de servicio con ese nombre. Actualiza la página.' : 'No se pudo guardar el tipo de servicio.')
       return null
     }
     const savedType = result.data as ServiceType
+    setSettingsRevision(v => v + 1)
     setServiceTypes((items) => [...items, savedType].sort((a, b) => a.name.localeCompare(b.name, 'es')))
     return savedType
   }
@@ -962,68 +1010,92 @@ export default function Page() {
 
   useEffect(() => {
     if (!userId) {
+      setCatalog([])
       setCurrency('ARS')
+      setIsDark(false)
+      setSettingsLoading(true)
       return
     }
-
-    const saved = window.localStorage.getItem(currencyStorageKey(userId))
-    setCurrency(saved === 'EUR' ? 'EUR' : 'ARS')
-  }, [userId])
-
-  useEffect(() => {
-    if (!userId) return
-    window.localStorage.setItem(currencyStorageKey(userId), currency)
-  }, [currency, userId])
-
-  useEffect(() => {
-    if (!userId) {
-      setExpenseCategoryOptions(expenseCategories)
-      setCategoryStorageUserId(null)
-      return
-    }
-
-    try {
-      const saved = window.localStorage.getItem(expenseCategoriesStorageKey(userId))
-      const parsed = saved ? JSON.parse(saved) : null
-      if (parsed?.Profesional?.length && parsed?.Personal?.length) {
-        setExpenseCategoryOptions(parsed)
+    let current = true
+    setSettingsLoading(true)
+    setSettingsError('')
+    const local = legacySettings(userId)
+    supabase.rpc('load_user_settings', local).then(({ data, error }) => {
+      if (!current) return
+      if (error || !Array.isArray(data?.categories)) {
+        setSettingsError('No se pudo sincronizar la configuración. Revisá la conexión y la migración de Supabase.')
+        setCurrency(local.local_currency)
+        setCatalog(Object.entries(local.local_categories).flatMap(([scope, names]) =>
+          names.map(name => ({ id: scope + name, scope: scope as Scope, name, active: true }))))
       } else {
-        setExpenseCategoryOptions(expenseCategories)
+        setCatalog(data.categories)
+        setCurrency(data.currency)
+        setIsDark(data.dark_mode)
       }
-    } catch {
-      setExpenseCategoryOptions(expenseCategories)
+      setSettingsLoading(false)
+    })
+    return () => { current = false }
+  }, [userId, settingsRevision])
+
+  async function savePreferences(change: Partial<Preferences>) {
+    if (!userId) throw new Error('Volvé a iniciar sesión.')
+    const { error } = await supabase.from('user_settings').update(change).eq('user_id', userId).select('user_id').single()
+    if (error) throw new Error('No se pudo guardar la preferencia.')
+    if (change.currency) setCurrency(change.currency)
+    if (change.dark_mode !== undefined) setIsDark(change.dark_mode)
+  }
+
+  async function manageCategory(category: Category, name: string | null) {
+    const { error } = await supabase.rpc('manage_category', {
+      category_id: category.id, expected_name: category.name, new_name: name,
+    })
+    if (error) throw new Error(error.code === '23505' ? 'Ya existe una categoría con ese nombre.' :
+      error.code === 'P0001' ? 'Elegí otro nombre para la categoría.' : 'No se pudo actualizar la categoría. Recargá la página.')
+    setCatalog(items => items.map(item => item.id === category.id
+      ? { ...item, name: name ?? item.name, active: name !== null } : item))
+    if (category.scope === 'Ingresos') {
+      setServiceTypes(items => items.map(item => categoryKey(item.name) === categoryKey(category.name)
+        ? { ...item, name: name ?? item.name, active: item.active && name !== null } : item))
+      setIncomeCategory('Todas')
+    } else setExpenseCategory('Todas')
+    setFinanceRevision(v => v + 1)
+    if (category.scope === 'Ingresos') setTrazaRevision(v => v + 1)
+  }
+
+  async function reactivateCategory(category: Category) {
+    const { error } = await supabase.rpc('reactivate_category', {
+      category_id: category.id, expected_name: category.name,
+    })
+    if (error) throw new Error(error.code === 'PGRST202'
+      ? 'Falta aplicar la migración de reactivación de categorías en Supabase.'
+      : 'No se pudo reactivar la categoría. Recargá la página y revisá su estado.')
+    setCatalog(items => items.map(item => item.id === category.id ? { ...item, active: true } : item))
+    if (category.scope === 'Ingresos') {
+      setServiceTypes(items => items.map(item => categoryKey(item.name) === categoryKey(category.name)
+        ? { ...item, active: true } : item))
     }
+  }
 
-    setCategoryStorageUserId(userId)
-  }, [userId])
-
-  useEffect(() => {
-    if (!userId || categoryStorageUserId !== userId) return
-    window.localStorage.setItem(expenseCategoriesStorageKey(userId), JSON.stringify(expenseCategoryOptions))
-  }, [categoryStorageUserId, expenseCategoryOptions, userId])
-
-  useEffect(() => {
-    if (!userId) {
-      setIncomeCategories(defaultIncomeCategories)
-      setIncomeCategoryStorageUserId(null)
-      return
+  async function addCategory(scope: Scope, name: string) {
+    if (['todas', '__new__', '__create_type__'].includes(categoryKey(name))) {
+      window.alert('Elegí otro nombre para la categoría.')
+      return null
     }
-
-    try {
-      const saved = window.localStorage.getItem(incomeCategoriesStorageKey(userId))
-      const parsed = saved ? JSON.parse(saved) : null
-      setIncomeCategories(Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultIncomeCategories)
-    } catch {
-      setIncomeCategories(defaultIncomeCategories)
+    const existing = catalog.find(item => item.scope === scope && categoryKey(item.name) === categoryKey(name))
+    if (existing?.active) return existing.name
+    if (existing) {
+      window.alert('Esta categoría está desactivada. Elegí otro nombre.')
+      return null
     }
-
-    setIncomeCategoryStorageUserId(userId)
-  }, [userId])
-
-  useEffect(() => {
-    if (!userId || incomeCategoryStorageUserId !== userId) return
-    window.localStorage.setItem(incomeCategoriesStorageKey(userId), JSON.stringify(incomeCategories))
-  }, [incomeCategories, incomeCategoryStorageUserId, userId])
+    const { data, error } = await supabase.from('user_categories')
+      .insert({ user_id: userId, scope, name }).select('id, scope, name, active').single()
+    if (error) {
+      window.alert('No se pudo agregar la categoría. Revisá el nombre y la conexión.')
+      return null
+    }
+    setCatalog(items => [...items, data as Category])
+    return name
+  }
 
   const currentCategory = activeModule === 'gastos' ? expenseCategory : incomeCategory
   const visibleServiceRecords = serviceRecords.filter((service) => {
@@ -1158,23 +1230,6 @@ export default function Page() {
           (expensesResult.data ?? []).map((expense) => mapExpenseRow(expense as ExpenseRow)),
         )
 
-        setExpenseCategoryOptions((current) => {
-          const next = {
-            Profesional: [...current.Profesional],
-            Personal: [...current.Personal],
-          }
-
-          for (const expense of expensesResult.data ?? []) {
-            const category = expense.category.trim()
-            const categories = next[expense.type as ExpenseType]
-            if (category && !categories.some((item) => item.toLowerCase() === category.toLowerCase())) {
-              categories.push(category)
-            }
-          }
-
-          return next
-        })
-
         setIncomes(
           (incomesResult.data ?? []).map((income) => ({
             id: income.id,
@@ -1188,15 +1243,6 @@ export default function Page() {
             notes: income.notes ?? undefined,
           })),
         )
-
-        // El selector filtra por el nombre exacto guardado en cada ingreso.
-        setIncomeCategories((current) => {
-          const categories = new Set(current)
-          for (const income of incomesResult.data ?? []) {
-            if (income.category.trim()) categories.add(income.category)
-          }
-          return [...categories]
-        })
 
         setMonthlyBudgets(
           Object.fromEntries((budgetsResult.data ?? []).map((budget) => [budget.type, String(budget.amount)])) as Partial<Record<ExpenseType, string>>,
@@ -1276,7 +1322,7 @@ export default function Page() {
     setIsInstallmentPurchase(false)
     setInstallmentCount('3')
     const type = activeType === 'Personal' ? 'Personal' : 'Profesional'
-    setForm({ description: '', amount: '', date: today(), category: expenseCategoryOptions[type][0], type, project: '', notes: '' })
+    setForm({ description: '', amount: '', date: today(), category: expenseCategoryOptions[type][0] ?? '', type, project: '', notes: '' })
     setIsAddingExpenseCategory(false)
     setNewExpenseCategory('')
     setIsFormOpen(true)
@@ -1291,17 +1337,12 @@ export default function Page() {
     setIsFormOpen(true)
   }
 
-  function addCustomExpenseCategory() {
+  async function addCustomExpenseCategory() {
     const value = newExpenseCategory.trim().replace(/\s+/g, ' ')
     if (!value) return
 
-    const category = value.charAt(0).toUpperCase() + value.slice(1)
-    setExpenseCategoryOptions((current) => ({
-      ...current,
-      [form.type]: current[form.type].some((item) => item.toLowerCase() === category.toLowerCase())
-        ? current[form.type]
-        : [...current[form.type], category],
-    }))
+    const category = await addCategory(form.type, value.charAt(0).toUpperCase() + value.slice(1))
+    if (!category) return
     setForm((current) => ({ ...current, category }))
     setIsAddingExpenseCategory(false)
     setNewExpenseCategory('')
@@ -1309,7 +1350,7 @@ export default function Page() {
 
   async function saveExpense(event: React.FormEvent) {
     event.preventDefault()
-    if (!userId || !form.description || !form.amount || Number(form.amount) <= 0) return
+    if (isAddingExpenseCategory || !userId || !form.category || !form.description || !form.amount || Number(form.amount) <= 0) return
 
     const count = Number(installmentCount)
     if (!editing && isInstallmentPurchase && (
@@ -1476,7 +1517,7 @@ export default function Page() {
 
   function openNewIncome() {
     setEditingIncome(null)
-    setIncomeForm({ description: '', amount: '', date: today(), category: categoryOptions.find(option => categoryKey(option.name) === categoryKey(defaultIncomeCategories[0]))?.name ?? defaultIncomeCategories[0], source: '', notes: '' })
+    setIncomeForm({ description: '', amount: '', date: today(), category: categoryOptions.find(option => categoryKey(option.name) === categoryKey(defaultIncomeCategories[0]))?.name ?? categoryOptions[0]?.name ?? '', source: '', notes: '' })
     setIsAddingIncomeCategory(false)
     setNewIncomeCategory('')
     setIsIncomeFormOpen(true)
@@ -1490,15 +1531,14 @@ export default function Page() {
     setIsIncomeFormOpen(true)
   }
 
-  function addCustomIncomeCategory() {
+  async function addCustomIncomeCategory() {
     const value = newIncomeCategory.trim()
     if (!value) return
 
     const normalized = value.replace(/\s+/g, ' ').trim()
     const existing = categoryOptions.find(option => categoryKey(option.name) === categoryKey(normalized))
-    const category = existing?.name ?? normalized.charAt(0).toUpperCase() + normalized.slice(1)
-    if (!existing) setIncomeCategories(current => [...current, category])
-
+    const category = existing?.name ?? await addCategory('Ingresos', normalized.charAt(0).toUpperCase() + normalized.slice(1))
+    if (!category) return
     setIncomeForm((current) => ({ ...current, category }))
     setIsAddingIncomeCategory(false)
     setNewIncomeCategory('')
@@ -1506,7 +1546,7 @@ export default function Page() {
 
   async function saveIncome(event: React.FormEvent) {
     event.preventDefault()
-    if (!userId || !incomeForm.description || !incomeForm.amount || Number(incomeForm.amount) <= 0) return
+    if (isAddingIncomeCategory || !userId || !incomeForm.category || !incomeForm.description || !incomeForm.amount || Number(incomeForm.amount) <= 0) return
 
     const values = {
       received_on: incomeForm.date,
@@ -1864,7 +1904,7 @@ export default function Page() {
 
               <label className="flex flex-col gap-2 text-sm font-medium">
                 Categoría
-                <select value={isAddingIncomeCategory ? '__new__' : incomeForm.category} onChange={(event) => {
+                <select required value={isAddingIncomeCategory ? '__new__' : incomeForm.category} onChange={(event) => {
                   const nextValue = event.target.value
                   if (nextValue === '__new__') {
                     setIsAddingIncomeCategory(true)
@@ -1874,6 +1914,7 @@ export default function Page() {
                   setIsAddingIncomeCategory(false)
                   setIncomeForm({ ...incomeForm, category: nextValue })
                 }} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring">
+                  {!incomeForm.category && <option value="">Seleccioná una categoría</option>}
                   {incomeForm.category && !categoryOptions.some(option => option.name === incomeForm.category) && (
                     <option value={incomeForm.category}>{incomeForm.category}</option>
                   )}
@@ -1926,7 +1967,7 @@ export default function Page() {
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground"><Receipt /></div>
             <div className="min-w-0">
-              <p className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:text-xs sm:tracking-[0.24em]">{activeArea === 'traza' ? 'Gestión de servicios' : activeArea === 'reportes' ? 'Análisis financiero' : 'Control financiero'}</p>
+              <p className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:text-xs sm:tracking-[0.24em]">{activeArea === 'traza' ? 'Gestión de servicios' : activeArea === 'reportes' ? 'Análisis financiero' : activeArea === 'configuracion' ? 'Configuración' : 'Control financiero'}</p>
               <h1 className="font-serif text-xl font-semibold tracking-tight sm:text-2xl">{activeArea === 'finanzas' ? 'CostoApp' : 'Traza'}</h1>
             </div>
           </div>
@@ -1954,35 +1995,11 @@ export default function Page() {
                 <button type="button" onClick={() => { setActiveArea('reportes'); setIsNavMenuOpen(false) }} className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium transition hover:bg-muted ${activeArea === 'reportes' ? 'text-primary' : 'text-foreground'}`}>
                   <BarChart3 className="size-4" /> Reportes
                 </button>
+                <button type="button" onClick={() => { setActiveArea('configuracion'); setIsNavMenuOpen(false) }}
+                  className={`mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium transition hover:bg-muted ${activeArea === 'configuracion' ? 'text-primary' : 'text-foreground'}`}>
+                  <SettingsIcon className="size-4" /> Configuración
+                </button>
                 <div className="my-2 border-t border-border" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsDark((current) => !current)
-                    setIsNavMenuOpen(false)
-                  }}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-foreground transition hover:bg-muted"
-                  aria-label={isDark ? 'Activar modo claro' : 'Activar modo oscuro'}
-                >
-                  <span className="flex items-center gap-2">
-                    {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-                    {isDark ? 'Modo claro' : 'Modo oscuro'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCurrency((current) => current === 'EUR' ? 'ARS' : 'EUR')}
-                  className="mt-1 flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-foreground transition hover:bg-muted"
-                  aria-label={`Cambiar moneda. Moneda actual: ${currency === 'EUR' ? 'euros' : 'pesos argentinos'}`}
-                >
-                  <span className="flex items-center gap-2">
-                    <CircleDollarSign className="size-4" />
-                    Moneda
-                  </span>
-                  <span>{currency === 'EUR' ? 'EUR (€)' : 'ARS ($)'}</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -2003,7 +2020,16 @@ export default function Page() {
         </div>
       </header>
 
-      {activeArea === 'reportes' ? (
+      {settingsError && activeArea !== 'configuracion' && (
+        <p role="alert" className="mx-auto mt-4 max-w-7xl px-4 text-sm text-destructive">
+          {settingsError} <button type="button" className="underline" onClick={() => setSettingsRevision(v => v + 1)}>Reintentar</button>
+        </p>
+      )}
+      {activeArea === 'configuracion' ? (
+        <Settings key={userId} preferences={{ currency, dark_mode: isDark }} categories={catalog}
+          loading={settingsLoading} error={settingsError} retry={() => setSettingsRevision(v => v + 1)}
+          save={savePreferences} manage={manageCategory} reactivate={reactivateCategory} />
+      ) : activeArea === 'reportes' ? (
         userId && <Reports key={userId} userId={userId} initialMonth={month || currentMonth()} money={money} />
       ) : activeArea === 'traza' ? (
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
@@ -2271,7 +2297,7 @@ export default function Page() {
                     <Tag className="size-4 shrink-0 text-muted-foreground" />
                     <select value={expenseCategory} onChange={(event) => setExpenseCategory(event.target.value)} className="rounded-lg border border-input bg-background px-3 py-2 text-sm">
                       <option value="Todas">Todas</option>
-                      {Array.from(new Set(Object.values(expenseCategoryOptions).flat())).map((item) => (
+                      {Array.from(new Set([...Object.values(expenseCategoryOptions).flat(), ...expenses.map(item => item.category)])).map((item) => (
                         <option key={item} value={item}>{item}</option>
                       ))}
                     </select>
@@ -2483,7 +2509,7 @@ export default function Page() {
                       key={item}
                       type="button"
                       onClick={() => {
-                        setForm({ ...form, type: item, category: expenseCategoryOptions[item][0], project: item === 'Profesional' ? form.project : '' })
+                        setForm({ ...form, type: item, category: expenseCategoryOptions[item][0] ?? '', project: item === 'Profesional' ? form.project : '' })
                         setIsAddingExpenseCategory(false)
                       }}
                       className={`rounded-xl border px-3 py-2 text-sm font-medium transition ${form.type === item ? 'border-primary bg-primary/10 text-primary' : 'border-input text-muted-foreground hover:bg-muted'}`}
@@ -2496,7 +2522,7 @@ export default function Page() {
 
               <label className="flex flex-col gap-2 text-sm font-medium">
                 Categoría
-                <select value={isAddingExpenseCategory ? '__new__' : form.category} onChange={(event) => {
+                <select required value={isAddingExpenseCategory ? '__new__' : form.category} onChange={(event) => {
                   const nextValue = event.target.value
                   if (nextValue === '__new__') {
                     setIsAddingExpenseCategory(true)
@@ -2506,6 +2532,10 @@ export default function Page() {
                   setIsAddingExpenseCategory(false)
                   setForm({ ...form, category: nextValue })
                 }} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring">
+                  {!form.category && <option value="">Seleccioná una categoría</option>}
+                  {editing && editing.type === form.type && !expenseCategoryOptions[form.type].includes(editing.category) && (
+                    <option value={editing.category}>{editing.category} (histórica)</option>
+                  )}
                   {expenseCategoryOptions[form.type].map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}

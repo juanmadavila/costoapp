@@ -211,3 +211,15 @@ No marcar tareas como completadas sin verificar.
 
 - En `app/page.tsx` se unificaron las opciones de alta de ingresos y servicios. Se documentó la creación de tipos en TRAZA_MODULE.
 - TypeScript, build y prueba de Chrome con Supabase simulado correctos. Se verificaron opciones idénticas, cancelación sin escrituras y reutilización del tipo. Pendiente verificación con la cuenta real.
+
+### Configuración de la cuenta
+
+- Menú e integración en `app/page.tsx`, pantalla en `components/settings.tsx`, esquema y migración `202612300001_settings.sql`. Actualizados PROJECT_CONTEXT, BUSINESS_RULES, DATA_MODEL, TRAZA_MODULE y UI_UX_GUIDELINES.
+- Tema, moneda y categorías en Supabase. El renombrado incluye el historial con confirmación. La desactivación conserva los registros.
+- TypeScript y build correctos. PGlite verificó esquema completo, migración sobre datos previos, grupos, historial, duplicados y aislamiento. Chrome con datos simulados verificó preferencias, recarga, cancelación y filtros de altas en móvil y escritorio.
+- Pendiente aplicar la migración en Supabase y abrir la aplicación en cada dispositivo con categorías locales para incorporarlas.
+
+### Reactivación de categorías
+
+- Acción Reactivar en `components/settings.tsx` y `app/page.tsx`. Esquema y migración `202612300002_reactivate_category.sql`. Actualizados DATA_MODEL y BUSINESS_RULES.
+- TypeScript, build, aislamiento e historial en PGlite y selector de ingresos en Chrome con datos simulados correctos. Pendiente aplicar la migración en Supabase.

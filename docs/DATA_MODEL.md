@@ -137,3 +137,18 @@ El disparador previo a la inserción de ingresos vinculados consulta el tipo
 del servicio bajo RLS. Si el mantenimiento conserva solo la etiqueta original,
 recupera el tipo cuando el separador es inequívoco. Si no puede determinarlo,
 conserva la categoría genérica. No modifica filas anteriores.
+
+## Preferencias y categorías
+
+Aplicar `supabase/migrations/202612300001_settings.sql` después de la 005 de Traza.
+`user_settings` almacena la moneda y el tema por usuario. `user_categories`
+guarda los nombres por grupo, estado y nombres anteriores. Ambas tablas usan RLS.
+`load_user_settings` importa opciones predeterminadas, locales, de movimientos y
+tipos de servicio al iniciar sesión o recargar. La preferencia de moneda existente
+en la cuenta prevalece. Los nombres anteriores no vuelven a importarse.
+`manage_category` verifica usuario y nombre esperado y actualiza el grupo en una
+transacción. Los registros financieros mantienen sus categorías de texto.
+
+Después de Configuración, aplicar `202612300002_reactivate_category.sql`.
+La función `reactivate_category` valida el propietario, el nombre y el estado
+inactivo antes de reactivar la categoría y el tipo asociado en una transacción.

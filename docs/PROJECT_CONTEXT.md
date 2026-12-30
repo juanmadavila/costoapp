@@ -27,7 +27,7 @@ Actualmente tiene un único usuario operativo.
 - Resumen financiero mensual.
 - Distribución por categoría.
 - Selector de moneda ARS/EUR.
-- Tema claro y oscuro.
+- Configuración de tema claro u oscuro, moneda y categorías por usuario en Supabase.
 - Instalación como PWA.
 
 ## Arquitectura actual
@@ -52,6 +52,7 @@ Otros:
 ## Archivos relevantes
 
 - app/page.tsx: aplicación actual, vistas y handlers.
+- components/settings.tsx: preferencias y gestión de categorías.
 - app/layout.tsx: metadata y fuentes.
 - app/globals.css: tokens y temas.
 - lib/supabase.ts: cliente Supabase diferido.
@@ -64,8 +65,6 @@ Otros:
 - No hay tests automatizados.
 - Reportes exporta ingresos y gastos de un mes a Excel. No hay exportación CSV.
 - No hay gráficos históricos entre meses.
-- Categorías personalizadas en localStorage.
-- El tema visual no persiste entre recargas.
 - Algunos errores de guardado no muestran feedback.
 - El build ignora errores de TypeScript.
 - No existe registro público de usuarios.
