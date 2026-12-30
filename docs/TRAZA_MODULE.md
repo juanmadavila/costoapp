@@ -196,9 +196,13 @@ El Excel se genera a pedido con ingresos, gastos o ambos del mes elegido,
 independientemente del alcance de los gráficos. Cada cuota se muestra
 en el mes registrado. La moneda indicada es la de visualización, sin conversión.
 
-Ambas casillas aparecen marcadas al entrar en Reportes. La descarga
-consulta solo los tipos seleccionados y genera una hoja por cada uno.
-Si se desmarcan ambas, la descarga queda deshabilitada.
+Ingresos y Gastos aparecen marcados y Gráficos estadísticos desmarcado.
+La descarga genera una hoja por cada opción seleccionada. Es posible
+descargar solo gráficos. Se requiere al menos una opción.
+La hoja Gráficos reutiliza el período del panel sin consultar movimientos
+adicionales. Incluye una imagen con totales, cinco primeros puestos de cada
+ranking y evolución para períodos de varios meses. Debajo incluye tablas
+numéricas completas. Los filtros de movimientos no afectan esta hoja.
 
 El filtro Personal y Profesional se aplica a los movimientos seleccionados.
 Ambas hojas incluyen la columna Tipo. Los ingresos se clasifican según su

@@ -79,11 +79,13 @@ export default function Reports({ userId, initialMonth, money }: { userId: strin
   const [summary, setSummary] = useState<Summary | null>(null)
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
-  const [selection, setSelection] = useState({ incomes: true, expenses: true, personal: true, professional: true })
-  const hasSelection = selection.incomes || selection.expenses
-  const missingType = hasSelection && !selection.personal && !selection.professional
+  const [selection, setSelection] = useState({ incomes: true, expenses: true, charts: false, personal: true, professional: true })
+  const hasLedger = selection.incomes || selection.expenses
+  const hasSelection = hasLedger || selection.charts
+  const missingType = hasLedger && !selection.personal && !selection.professional
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const disabled = busy || !hasSelection || missingType || (selection.charts && !summary?.total)
   const exporting = useRef<AbortController | null>(null)
   useEffect(() => () => exporting.current?.abort(), [])
   useEffect(() => {
@@ -97,20 +99,21 @@ export default function Reports({ userId, initialMonth, money }: { userId: strin
   }, [month, span, userId, retry])
 
   async function download() {
-    if (busy || !hasSelection || missingType) return
+    if (disabled) return
     const controller = new AbortController()
     exporting.current = controller
     setBusy(true)
     setNotice('')
     try {
       const ledger = await readLedger(userId, month, selection, controller.signal)
-      if (!ledger[0]?.length && !ledger[1]?.length) {
+      if (!selection.charts && !ledger[0]?.length && !ledger[1]?.length) {
         setNotice('No hay movimientos para esta selección en el mes elegido.')
         return
       }
       const { downloadLedger } = await import('@/lib/report-excel')
       if (controller.signal.aborted) return
-      await downloadLedger(ledger, month, money.resolvedOptions().currency ?? 'ARS')
+      await downloadLedger(ledger, month, money.resolvedOptions().currency ?? 'ARS',
+        selection.charts && summary ? { summary, span } : undefined)
       setNotice('Archivo generado para ' + monthLabel(month) + '.')
     } catch {
       if (!controller.signal.aborted) setNotice('No se pudo generar el Excel. Volvé a intentarlo.')
@@ -130,7 +133,7 @@ export default function Reports({ userId, initialMonth, money }: { userId: strin
             }} />
           </label>
           <label className="flex flex-col gap-2 text-sm font-medium">Período de los gráficos
-            <select className={field} value={span} onChange={event => setSpan(Number(event.target.value))}>
+            <select disabled={busy} className={field} value={span} onChange={event => { setSpan(Number(event.target.value)); setNotice('') }}>
               <option value="1">Mes seleccionado</option>
               {[3, 6, 12].map(n => <option key={n} value={n}>{n} meses hasta {monthLabel(month)}</option>)}
             </select>
@@ -139,8 +142,8 @@ export default function Reports({ userId, initialMonth, money }: { userId: strin
         <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end">
           <div className="flex flex-wrap gap-x-8 gap-y-2">
             {([
-              { label: `Incluir en el Excel de ${monthLabel(month)}`, visible: true, options: [['incomes', 'Ingresos'], ['expenses', 'Gastos']] },
-              { label: 'Tipo de movimiento', visible: hasSelection, options: [['personal', 'Personal'], ['professional', 'Profesional']] },
+              { label: `Incluir en el Excel de ${monthLabel(month)}`, visible: true, options: [['incomes', 'Ingresos'], ['expenses', 'Gastos'], ['charts', 'Gráficos estadísticos']] },
+              { label: 'Tipo de movimiento', visible: hasLedger, options: [['personal', 'Personal'], ['professional', 'Profesional']] },
             ] as const).map(group => group.visible && (
               <fieldset key={group.label} disabled={busy}>
                 <legend className="text-sm font-medium">{group.label}</legend>
@@ -159,13 +162,19 @@ export default function Reports({ userId, initialMonth, money }: { userId: strin
               </fieldset>
             ))}
           </div>
-          <button type="button" disabled={busy || !hasSelection || missingType} onClick={download} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60 sm:ml-auto">
+          <button type="button" disabled={disabled} onClick={download} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60 sm:ml-auto">
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-            {busy ? 'Generando Excel…' : 'Descargar Excel mensual'}
+            {busy ? 'Generando Excel…' : selection.charts ? 'Descargar Excel' : 'Descargar Excel mensual'}
           </button>
         </div>
+        {selection.charts && <p role="status" className="mt-2 text-sm text-muted-foreground">
+          {failed ? 'No se pudieron cargar los gráficos. Reintentá o desmarcá la opción para descargar los movimientos.'
+            : !summary ? 'Preparando los gráficos…'
+            : !summary.total ? 'No hay gráficos para este período. Elegí otro período o desmarcá la opción.'
+            : `Los gráficos incluyen todos los cobros de Traza de ${span === 1 ? monthLabel(month) : monthLabel(shiftMonth(month, 1 - span)) + ' a ' + monthLabel(month)}. Los filtros Personal y Profesional solo se aplican a los movimientos del mes.`}
+        </p>}
         {selection.incomes && <p className="mt-2 text-sm text-muted-foreground">Los ingresos vinculados a servicios o mantenimientos se incluyen en Profesional. Los demás se incluyen en Personal.</p>}
-        {!hasSelection && <p role="status" className="mt-2 text-sm text-muted-foreground">Seleccioná ingresos, gastos o ambos para descargar el Excel.</p>}
+        {!hasSelection && <p role="status" className="mt-2 text-sm text-muted-foreground">Seleccioná al menos una opción para descargar el Excel.</p>}
         {missingType && <p role="status" className="mt-2 text-sm text-muted-foreground">Seleccioná Personal, Profesional o ambos para descargar el Excel.</p>}
         {notice && <p role="status" className="mt-2 text-sm">{notice}</p>}
       </div>

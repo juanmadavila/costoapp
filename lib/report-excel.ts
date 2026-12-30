@@ -1,4 +1,5 @@
 import writeExcelFile, { type Row } from 'write-excel-file/browser'
+import type { ChartExport } from './report-charts'
 import type { readLedger } from './report-data'
 
 type Ledger = Awaited<ReturnType<typeof readLedger>>
@@ -29,6 +30,12 @@ export function ledgerSheets([incomes, expenses]: Ledger, currency: string) {
   return sheets
 }
 
-export function downloadLedger(data: Ledger, month: string, currency: string) {
-  return writeExcelFile(ledgerSheets(data, currency)).toFile(`Traza-${month}.xlsx`)
+export async function downloadLedger(data: Ledger, month: string, currency: string, charts?: ChartExport) {
+  const sheets = ledgerSheets(data, currency)
+  if (charts) {
+    const { chartSheet } = await import('./report-charts')
+    const dashboard = await chartSheet(charts, month, currency)
+    return writeExcelFile([...sheets, dashboard]).toFile(`Traza-${month}.xlsx`)
+  }
+  return writeExcelFile(sheets).toFile(`Traza-${month}.xlsx`)
 }

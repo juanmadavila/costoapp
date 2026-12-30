@@ -64,7 +64,7 @@ Otros:
 - Gran parte de la lógica vive en app/page.tsx.
 - No hay tests automatizados.
 - Reportes exporta ingresos y gastos de un mes a Excel. No hay exportación CSV.
-- No hay gráficos históricos entre meses.
+- Los gráficos de Traza se pueden incluir en el Excel para períodos de 1, 3, 6 o 12 meses.
 - Algunos errores de guardado no muestran feedback.
 - El build ignora errores de TypeScript.
 - No existe registro público de usuarios.

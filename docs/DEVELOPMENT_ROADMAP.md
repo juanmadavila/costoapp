@@ -223,3 +223,8 @@ No marcar tareas como completadas sin verificar.
 
 - Acción Reactivar en `components/settings.tsx` y `app/page.tsx`. Esquema y migración `202612300002_reactivate_category.sql`. Actualizados DATA_MODEL y BUSINESS_RULES.
 - TypeScript, build, aislamiento e historial en PGlite y selector de ingresos en Chrome con datos simulados correctos. Pendiente aplicar la migración en Supabase.
+
+### Gráficos opcionales en Excel
+
+- Casilla en `components/reports.tsx`, exportación en `lib/report-excel.ts` y generación diferida en `lib/report-charts.ts`. Documentados TRAZA_MODULE y PROJECT_CONTEXT.
+- TypeScript y build correctos. Chrome con datos simulados verificó descargas con y sin gráficos, gráficos solos sin consultas de movimientos y períodos de uno y seis meses. Revisadas las hojas y la imagen incrustada. Pendiente validación en Excel de escritorio.
