@@ -206,3 +206,8 @@ No marcar tareas como completadas sin verificar.
 - Ajustado el pie de Mantenimientos en `app/page.tsx` y actualizado UI_UX_GUIDELINES. TypeScript y build correctos. Verificado en Chrome a 320, 375, 1024 y 1440 px.
 
 - «Marcar realizado» y WhatsApp se alinean juntos a la derecha en `app/page.tsx`. Verificados ambos botones en los cuatro anchos, TypeScript y build.
+
+### Lista compartida entre Finanzas y Traza
+
+- En `app/page.tsx` se unificaron las opciones de alta de ingresos y servicios. Se documentó la creación de tipos en TRAZA_MODULE.
+- TypeScript, build y prueba de Chrome con Supabase simulado correctos. Se verificaron opciones idénticas, cancelación sin escrituras y reutilización del tipo. Pendiente verificación con la cuenta real.

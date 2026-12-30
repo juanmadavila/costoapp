@@ -97,6 +97,23 @@ const expenseCategories = {
 }
 
 const defaultIncomeCategories = ['Salario', 'Freelance', 'Ventas', 'Inversiones', 'Bonos', 'Otros']
+
+const categoryKey = (name: string) => name.trim().toLocaleLowerCase('es')
+
+function sharedCategories(categories: string[], types: ServiceType[]) {
+  const options = new Map<string, { name: string; type?: ServiceType }>()
+  for (const name of [...defaultIncomeCategories, ...categories]) {
+    if (typeof name !== 'string' || !name.trim()) continue
+    const key = categoryKey(name)
+    if (!options.has(key)) options.set(key, { name: name.trim() })
+  }
+  for (const type of types) {
+    const key = categoryKey(type.name)
+    if (type.active || options.has(key)) options.set(key, { name: type.name, type })
+  }
+  return [...options.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'))
+}
+
 const EXPENSE_CATEGORIES_STORAGE_KEY = 'costoapp-expense-categories'
 const INCOME_CATEGORIES_STORAGE_KEY = 'costoapp-income-categories'
 
@@ -553,6 +570,7 @@ export default function Page() {
   const [incomeCategories, setIncomeCategories] = useState<string[]>(() => {
     return defaultIncomeCategories
   })
+  const categoryOptions = useMemo(() => sharedCategories(incomeCategories, serviceTypes), [incomeCategories, serviceTypes])
   const [incomeCategoryStorageUserId, setIncomeCategoryStorageUserId] = useState<string | null>(null)
   const [isAddingIncomeCategory, setIsAddingIncomeCategory] = useState(false)
   const [newIncomeCategory, setNewIncomeCategory] = useState('')
@@ -660,6 +678,18 @@ export default function Page() {
     setTrazaNotice('Cliente eliminado.')
   }
 
+  async function createServiceType(name: string) {
+    if (!userId) return null
+    const result = await supabase.from('service_types').insert({ name, user_id: userId }).select('id, name, active').single()
+    if (result.error) {
+      setTrazaError(result.error.code === '23505' ? 'Ya existe un tipo de servicio con ese nombre. Actualiza la página.' : 'No se pudo guardar el tipo de servicio.')
+      return null
+    }
+    const savedType = result.data as ServiceType
+    setServiceTypes((items) => [...items, savedType].sort((a, b) => a.name.localeCompare(b.name, 'es')))
+    return savedType
+  }
+
   async function saveServiceType(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!userId || isSavingTraza) return
@@ -671,14 +701,9 @@ export default function Page() {
     setIsSavingTraza(true)
     setTrazaError('')
     setTrazaNotice('')
-    const result = await supabase.from('service_types').insert({ name, user_id: userId }).select('id, name, active').single()
+    const savedType = await createServiceType(name)
     setIsSavingTraza(false)
-    if (result.error) {
-      setTrazaError(result.error.code === '23505' ? 'Ya existe un tipo de servicio con ese nombre.' : result.error.message)
-      return
-    }
-    const savedType = result.data as ServiceType
-    setServiceTypes((items) => [...items, savedType].sort((a, b) => a.name.localeCompare(b.name, 'es')))
+    if (!savedType) return
     setIsServiceTypeFormOpen(false)
     setServiceTypeForm('')
     if (returnToServiceForm) setServiceForm((current) => ({ ...current, serviceTypeId: savedType.id }))
@@ -706,10 +731,23 @@ export default function Page() {
     setIsSavingTraza(true)
     setTrazaError('')
     setTrazaNotice('')
+    let serviceTypeId = serviceForm.serviceTypeId
+    if (serviceTypeId.startsWith('category:')) {
+      const name = serviceTypeId.slice('category:'.length)
+      const existing = serviceTypes.find(type => categoryKey(type.name) === categoryKey(name))
+      const type = existing ?? await createServiceType(name)
+      if (!type?.active) {
+        if (type) setTrazaError('Este tipo de servicio está inactivo.')
+        setIsSavingTraza(false)
+        return
+      }
+      serviceTypeId = type.id
+      setServiceForm(current => ({ ...current, serviceTypeId }))
+    }
     const values = {
       register_income: serviceForm.registerIncome,
       client_id: serviceForm.clientId,
-      service_type_id: serviceForm.serviceTypeId,
+      service_type_id: serviceTypeId,
       service_date: serviceForm.date,
       work_performed: work,
       amount_charged: amountCharged,
@@ -1438,7 +1476,7 @@ export default function Page() {
 
   function openNewIncome() {
     setEditingIncome(null)
-    setIncomeForm({ description: '', amount: '', date: today(), category: incomeCategories[0] ?? defaultIncomeCategories[0], source: '', notes: '' })
+    setIncomeForm({ description: '', amount: '', date: today(), category: categoryOptions.find(option => categoryKey(option.name) === categoryKey(defaultIncomeCategories[0]))?.name ?? defaultIncomeCategories[0], source: '', notes: '' })
     setIsAddingIncomeCategory(false)
     setNewIncomeCategory('')
     setIsIncomeFormOpen(true)
@@ -1457,14 +1495,9 @@ export default function Page() {
     if (!value) return
 
     const normalized = value.replace(/\s+/g, ' ').trim()
-    const category = normalized.charAt(0).toUpperCase() + normalized.slice(1)
-
-    setIncomeCategories((current) => {
-      if (current.some((item) => item.toLowerCase() === category.toLowerCase())) {
-        return current
-      }
-      return [...current, category]
-    })
+    const existing = categoryOptions.find(option => categoryKey(option.name) === categoryKey(normalized))
+    const category = existing?.name ?? normalized.charAt(0).toUpperCase() + normalized.slice(1)
+    if (!existing) setIncomeCategories(current => [...current, category])
 
     setIncomeForm((current) => ({ ...current, category }))
     setIsAddingIncomeCategory(false)
@@ -1682,7 +1715,16 @@ export default function Page() {
           <section role="dialog" aria-modal="true" aria-labelledby="service-form-title" className="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-card p-6 shadow-2xl sm:max-w-xl sm:rounded-2xl">
             <div className="mb-5 flex items-start justify-between"><div><p className="mb-1 font-mono text-xs uppercase tracking-wider text-primary">Historial de Traza</p><h2 id="service-form-title" className="font-serif text-2xl font-semibold">{editingService ? 'Editar servicio' : 'Registrar servicio'}</h2></div><button type="button" onClick={() => setIsServiceFormOpen(false)} className="rounded-lg p-3 text-muted-foreground hover:bg-muted" aria-label="Cerrar"><X className="size-5" /></button></div>
             <form onSubmit={saveServiceRecord} className="flex flex-col gap-4">
-              <div className="grid gap-3 sm:grid-cols-2"><label className="flex flex-col gap-2 text-sm font-medium">Cliente<select required value={serviceForm.clientId} onChange={(event) => setServiceForm({ ...serviceForm, clientId: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring"><option value="">Selecciona un cliente</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label><label className="flex flex-col gap-2 text-sm font-medium">Tipo de servicio<select required value={serviceForm.serviceTypeId} onChange={(event) => { if (event.target.value === '__create_type__') { setServiceTypeForm(''); setReturnToServiceForm(true); setTrazaError(''); setIsServiceTypeFormOpen(true); return } setServiceForm({ ...serviceForm, serviceTypeId: event.target.value }) }} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring"><option value="">Selecciona un tipo</option>{serviceTypes.filter((type) => type.active || type.id === serviceForm.serviceTypeId).map((type) => <option key={type.id} value={type.id}>{type.name}{type.active ? '' : ' (inactivo)'}</option>)}<option value="__create_type__">+ Crear tipo de servicio</option></select></label></div>
+              <div className="grid gap-3 sm:grid-cols-2"><label className="flex flex-col gap-2 text-sm font-medium">Cliente<select required value={serviceForm.clientId} onChange={(event) => setServiceForm({ ...serviceForm, clientId: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring"><option value="">Selecciona un cliente</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label><label className="flex flex-col gap-2 text-sm font-medium">Tipo de servicio<select required value={serviceForm.serviceTypeId} onChange={(event) => { if (event.target.value === '__create_type__') { setServiceTypeForm(''); setReturnToServiceForm(true); setTrazaError(''); setIsServiceTypeFormOpen(true); return } setServiceForm({ ...serviceForm, serviceTypeId: event.target.value }) }} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring"><option value="">Selecciona un tipo</option>
+                {categoryOptions.map(({ name, type }) => (
+                  <option key={name} value={type?.id ?? `category:${name}`}
+                    disabled={type ? !type.active && type.id !== editingService?.service_type_id : Array.from(name).length > 100}>
+                    {name}{type && !type.active ? ' (inactivo)' : !type && Array.from(name).length > 100 ? ' (máximo 100 caracteres)' : ''}
+                  </option>
+                ))}
+                {serviceTypes.filter(type => !type.active && type.id === editingService?.service_type_id && !categoryOptions.some(option => option.type?.id === type.id))
+                  .map(type => <option key={type.id} value={type.id}>{type.name} (inactivo)</option>)}
+                <option value="__create_type__">+ Crear tipo de servicio</option></select></label></div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="flex flex-col gap-2 text-sm font-medium">Fecha del servicio<input required type="date" value={serviceForm.date} onChange={(event) => setServiceForm({ ...serviceForm, date: event.target.value })} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring" /></label>
                 <label className="flex flex-col gap-2 text-sm font-medium">
@@ -1832,8 +1874,11 @@ export default function Page() {
                   setIsAddingIncomeCategory(false)
                   setIncomeForm({ ...incomeForm, category: nextValue })
                 }} className="rounded-xl border border-input bg-background px-3 py-3 font-normal outline-none focus:ring-2 focus:ring-ring">
-                  {incomeCategories.map((item) => (
-                    <option key={item} value={item}>{item}</option>
+                  {incomeForm.category && !categoryOptions.some(option => option.name === incomeForm.category) && (
+                    <option value={incomeForm.category}>{incomeForm.category}</option>
+                  )}
+                  {categoryOptions.map(({ name }) => (
+                    <option key={name} value={name}>{name}</option>
                   ))}
                   <option value="__new__">+ Agregar categoría</option>
                 </select>
@@ -1991,7 +2036,7 @@ export default function Page() {
               />
             )}
           </> : trazaScreen === 'servicios' ? <>
-            {(clients.length === 0 || serviceTypes.filter((item) => item.active).length === 0) && <div className="mb-5 rounded-xl border border-accent/40 bg-accent/15 px-4 py-3 text-sm">{clients.length === 0 ? <>Primero agrega un cliente desde <button type="button" onClick={() => setTrazaScreen('clientes')} className="font-semibold text-primary underline">Clientes</button>.</> : 'Crea un tipo de servicio desde el selector al registrar un servicio.'}</div>}
+            {clients.length === 0 && <div className="mb-5 rounded-xl border border-accent/40 bg-accent/15 px-4 py-3 text-sm">Primero agrega un cliente desde <button type="button" onClick={() => setTrazaScreen('clientes')} className="font-semibold text-primary underline">Clientes</button>.</div>}
             <TrazaFilterPanel key="services" filters={serviceFilters} onChange={setServiceFilters} clients={clients} types={serviceTypes} />
             {trazaLoading ? <div className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Cargando servicios…</div> : visibleServiceRecords.length === 0 ? <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-12 text-center"><div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Wrench className="size-6" /></div><h3 className="font-serif text-xl font-semibold">{serviceRecords.length === 0 ? 'Aún no registraste servicios' : 'No hay servicios para estos filtros'}</h3><p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">{serviceRecords.length === 0 ? 'Registra un trabajo para empezar el historial.' : 'Prueba cambiando el rango de fechas o los filtros.'}</p>{serviceRecords.length === 0 && clients.length > 0 && <button type="button" onClick={() => openNewService(serviceClientFilter)} className="mt-5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Registrar servicio</button>}</div> : <section className="grid gap-3 lg:grid-cols-2">{visibleServiceRecords.map((service) => <article key={service.id} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
             <TrazaCardHeader kind="servicio" date={service.service_date}

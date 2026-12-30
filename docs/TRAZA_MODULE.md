@@ -212,3 +212,14 @@ propone reprogramar. El usuario revisa y envía el mensaje en WhatsApp.
 Los teléfonos locales se interpretan como móviles argentinos con código
 de área. Para otros países usar el formato internacional con + o 00.
 Si falta el número o el formato no es válido, se ofrece editar el cliente.
+
+## Lista común de categorías
+
+Los formularios de ingresos y servicios comparten las categorías predeterminadas,
+las personalizadas del dispositivo, las recuperadas de los ingresos y los tipos
+activos de Traza. Se ordenan por nombre y se omiten duplicados por mayúsculas
+o espacios exteriores. Si existe un tipo, se usa su nombre.
+Al guardar un servicio con una categoría sin tipo, primero se crea el tipo en
+Supabase y después se guarda el servicio. El tipo queda disponible si falla el
+segundo paso. Los tipos inactivos se conservan en sus registros anteriores.
+Las categorías de más de 100 caracteres no pueden crear tipos de servicio.
